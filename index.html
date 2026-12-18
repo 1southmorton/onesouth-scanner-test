@@ -1,148 +1,51 @@
 <!DOCTYPE html>
-<html lang="en">
-<head>
+<html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="robots" content="noindex">
-<title>ONE SOUTH · Scanner test</title>
-<style>
-  :root { --black:#0D0D0D; --gold:#C6A15B; --silver:#C7C8CC; --ivory:#F2EDE4; --charcoal:#292929; }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--black); color:var(--ivory); font:16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  header { padding:20px 20px 8px; border-bottom:1px solid var(--charcoal); }
-  h1 { margin:0; font-size:20px; color:var(--gold); letter-spacing:.04em; }
-  header p { margin:4px 0 0; color:var(--silver); font-size:13px; }
-  main { padding:16px 20px 40px; max-width:520px; margin:0 auto; }
-  button { width:100%; padding:16px; margin:8px 0; border:0; border-radius:10px; font-size:17px; font-weight:600; cursor:pointer; }
-  .primary { background:var(--gold); color:var(--black); }
-  .secondary { background:var(--charcoal); color:var(--ivory); border:1px solid #444; }
-  #viewer { position:relative; width:100%; aspect-ratio:1/1; background:var(--charcoal); border-radius:12px; overflow:hidden; margin:8px 0; display:none; }
-  #viewer video { width:100%; height:100%; object-fit:cover; }
-  #viewer .frame { position:absolute; inset:18%; border:3px solid var(--gold); border-radius:16px; }
-  #log { background:var(--charcoal); border-radius:10px; padding:12px; font:13px/1.5 ui-monospace, Menlo, monospace; white-space:pre-wrap; word-break:break-word; min-height:60px; }
-  #result { position:fixed; inset:0; display:none; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:24px; z-index:10; }
-  #result.ok { background:#1F7A3A; display:flex; }
-  #result.bad { background:#9B1C1C; display:flex; }
-  #result h2 { font-size:40px; margin:0 0 12px; color:#fff; }
-  #result p { font-size:18px; margin:4px 0; color:#fff; }
-  #result button { max-width:320px; margin-top:28px; background:#fff; color:#111; }
-</style>
-</head>
-<body>
-<header>
-  <h1>ONE SOUTH</h1>
-  <p>Phase 2 scanner test. This page saves nothing.</p>
-</header>
-<main>
-  <button class="secondary" id="pingBtn">1. Test the connection</button>
-  <button class="primary" id="scanBtn">2. Start camera and scan</button>
-  <div id="viewer"><video id="video" playsinline muted></video><div class="frame"></div></div>
-  <div id="log">Ready.</div>
-</main>
-<div id="result" role="alert">
-  <h2 id="resTitle"></h2>
-  <p id="resLine1"></p>
-  <p id="resLine2"></p>
-  <button id="againBtn">Scan again</button>
+<meta name="theme-color" content="#0D0D0D">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="ONE SOUTH">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="stylesheet" href="assets/app.css">
+<title>ONE SOUTH</title>
+</head><body><main>
+<img class="logo" src="assets/logo-320.png" alt="ONE SOUTH">
+<p class="tagline">Fitness. Culture. Celebration.</p>
+<div id="hasPass" style="display:none">
+  <a class="btn btn-gold" href="pass.html">Open my pass</a>
 </div>
+<h1>Welcome</h1>
+<p class="lead">Register once and you get a pass with a QR code. Show it at the door to check in to class.</p>
+<a class="btn btn-gold" href="register.html">Get my pass</a>
 
-<script src="vendor/jsQR.js"></script>
+<h2>Already registered?</h2>
+<p class="small">Enter your email and we'll send you a link to your pass.</p>
+<form id="linkForm" novalidate>
+  <label for="email">Email</label>
+  <input id="email" type="email" autocomplete="email" inputmode="email" required>
+  <div id="msg" class="msg" role="status"></div>
+  <button id="go" class="btn btn-ghost" type="submit">Email me my pass</button>
+</form>
+<p class="foot">ONE SOUTH · 1 South Morton Avenue, Morton, PA 19070</p>
+</main>
+<script src="assets/app.js"></script>
 <script>
-// The Apps Script web app URL (ends in /exec). For testing it can also be passed as ?api=...
-var API_URL = new URLSearchParams(location.search).get('api') || 'https://script.google.com/macros/s/AKfycbx5rHuaqeH4u2bIMumQinRQD40yVqF5gazcbzQn2w3N9KPpQTsy1Vb_uMCAvaM0Ody3rw/exec';
-
-var video = document.getElementById('video');
-var viewer = document.getElementById('viewer');
-var logEl = document.getElementById('log');
-var canvas = document.createElement('canvas');
-var ctx = canvas.getContext('2d', { willReadFrequently: true });
-var stream = null, scanning = false, detector = null;
-
-function log(msg) { logEl.textContent = msg + '\n' + logEl.textContent; }
-log('Browser: ' + navigator.userAgent);
-
-// Sends one action to the API. text/plain avoids the browser's preflight request.
-function api(action, data) {
-  var body = Object.assign({ action: action }, data || {});
-  var t0 = performance.now();
-  return fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
-    .then(function (r) { return r.json(); })
-    .then(function (json) { json.roundTripMs = Math.round(performance.now() - t0); return json; });
-}
-
-document.getElementById('pingBtn').onclick = function () {
-  log('Contacting the API...');
-  api('ping').then(function (r) {
-    log(r.ok ? 'API OK in ' + r.roundTripMs + ' ms (server ' + r.serverMs + ' ms, ' + r.version + ')' : 'API answered with error: ' + r.error);
-  }).catch(function (e) { log('Could not reach the API: ' + e); });
-};
-
-document.getElementById('scanBtn').onclick = startCamera;
-document.getElementById('againBtn').onclick = function () {
-  document.getElementById('result').className = '';
-  scanning = true; requestAnimationFrame(tick);
-};
-
-function startCamera() {
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { log('FAIL: this browser has no camera access (needs https).'); return; }
-  if ('BarcodeDetector' in window) {
-    try { detector = new BarcodeDetector({ formats: ['qr_code'] }); log('Using the built-in QR reader.'); } catch (e) { detector = null; }
-  }
-  if (!detector) log('Using the bundled QR reader (jsQR).');
-  navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
-    .then(function (s) {
-      stream = s; video.srcObject = s; viewer.style.display = 'block';
-      return video.play();
-    })
-    .then(function () { log('Camera on. Point it at the test QR.'); scanning = true; requestAnimationFrame(tick); })
-    .catch(function (e) { log('FAIL: camera blocked: ' + e.name + ' ' + e.message); });
-}
-
-var busy = false;
-function tick() {
-  if (!scanning) return;
-  if (busy || video.readyState < 2) { requestAnimationFrame(tick); return; }
-  busy = true;
-  decodeFrame().then(function (text) {
-    busy = false;
-    if (text) { scanning = false; onScan(text); } else { requestAnimationFrame(tick); }
-  }).catch(function () { busy = false; requestAnimationFrame(tick); });
-}
-
-function decodeFrame() {
-  if (detector) {
-    return detector.detect(video).then(function (codes) { return codes.length ? codes[0].rawValue : null; });
-  }
-  var w = video.videoWidth, h = video.videoHeight, scale = Math.min(1, 640 / Math.max(w, h));
-  canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
-  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-  var img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  var code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
-  return Promise.resolve(code ? code.data : null);
-}
-
-function beep() {
-  try {
-    var a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator();
-    o.frequency.value = 880; o.connect(a.destination); o.start(); o.stop(a.currentTime + 0.12);
-  } catch (e) {}
-}
-
-function onScan(text) {
-  beep();
-  log('Scanned: ' + text + '. Asking the API...');
-  api('scanEcho', { qr: text }).then(function (r) {
-    var good = r.ok && r.recognised;
-    document.getElementById('resTitle').textContent = good ? 'ADMITTED' : 'NOT ADMITTED';
-    document.getElementById('resLine1').textContent = good ? 'Test pass recognised' : 'Not the test pass: ' + (r.received || r.error);
-    document.getElementById('resLine2').textContent = 'Answer in ' + r.roundTripMs + ' ms';
-    document.getElementById('result').className = good ? 'ok' : 'bad';
-    log((good ? 'PASS' : 'Scanned other code') + ', round trip ' + r.roundTripMs + ' ms');
-  }).catch(function (e) {
-    log('FAIL: scan read but the API could not be reached: ' + e);
-    scanning = true; requestAnimationFrame(tick);
-  });
-}
+if (OS_APP.getToken()) document.getElementById('hasPass').style.display = 'block';
+document.getElementById('linkForm').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var msg = document.getElementById('msg'), btn = document.getElementById('go');
+  var email = document.getElementById('email').value.trim();
+  if (!/^\S+@\S+\.\S+$/.test(email)) return OS_APP.show(msg, 'Please enter a valid email address.');
+  OS_APP.hide(msg); OS_APP.busy(btn, true, 'Sending…');
+  OS_APP.api({ action: 'requestPassLink', email: email }).then(function (r) {
+    if (r.ok) OS_APP.show(msg, 'If that email is registered, a link to your pass is on its way. Check your inbox (and spam).', 'ok');
+    else OS_APP.show(msg, r.message || 'Something went wrong. Please try again.');
+  }).catch(function () { OS_APP.show(msg, OS_APP.NETWORK_MSG); })
+    .then(function () { OS_APP.busy(btn, false, 'Email me my pass'); });
+});
 </script>
-</body>
-</html>
+</body></html>

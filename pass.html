@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0D0D0D">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="ONE SOUTH">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="stylesheet" href="assets/app.css">
+<title>My pass · ONE SOUTH</title>
+</head><body><main>
+<img class="logo" src="assets/logo-320.png" alt="ONE SOUTH">
+<p class="tagline">Fitness. Culture. Celebration.</p>
+<div id="msg" class="msg" role="status"></div>
+<div id="passCard" class="card" style="display:none">
+  <div id="qr" class="qr" aria-label="Your check-in QR code"></div>
+  <div id="name" class="name"></div>
+  <div id="code" class="code"></div>
+  <div id="waiver" class="status"><span class="dot"></span><span id="waiverText"></span></div>
+  <p id="offline" class="small" style="display:none;margin:12px 0 0">Offline copy. Your QR code still works at the door.</p>
+</div>
+<div id="waiverAction" style="display:none">
+  <p class="small">You need a signed waiver before you can check in. You will be able to sign it right here soon.</p>
+</div>
+<div id="noPass" style="display:none">
+  <a class="btn btn-gold" href="register.html">Get my pass</a>
+  <a class="btn btn-ghost" href="index.html">Email me my pass link</a>
+</div>
+<div id="tips" style="display:none">
+  <h2>Keep it one tap away</h2>
+  <ul class="tips">
+    <li><b>iPhone (Safari):</b> tap Share, then "Add to Home Screen".</li>
+    <li><b>Android (Chrome):</b> tap the ⋮ menu, then "Add to Home screen".</li>
+    <li>Turn your screen brightness up at the door.</li>
+  </ul>
+  <p class="small">This pass is personal. Don't share your link or a screenshot. <a href="#" id="forget">Remove this pass from this phone</a></p>
+</div>
+<p class="foot">ONE SOUTH · 1 South Morton Avenue, Morton, PA 19070</p>
+</main>
+<script src="vendor/qrcode-generator.js"></script>
+<script src="assets/app.js"></script>
+<script>
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+(function () {
+  // 1. A link from the email carries the key after "#", which never reaches any server log.
+  //    Save it on this phone, then wipe it from the address bar and history.
+  var m = /[#&]t=([A-Za-z0-9_-]{40,60})/.exec(location.hash);
+  if (m) { OS_APP.setToken(m[1]); history.replaceState(null, '', location.pathname); }
+  var token = OS_APP.getToken();
+  var msg = document.getElementById('msg');
+  var $ = function (id) { return document.getElementById(id); };
+
+  function render(p, offline) {
+    var q = qrcode(0, 'M');           // version auto, error correction M
+    q.addData(p.qr_value); q.make();
+    $('qr').innerHTML = q.createSvgTag({ cellSize: 8, margin: 2, scalable: true });
+    $('name').textContent = p.first_name + ' ' + p.last_name;
+    $('code').textContent = p.qr_value;
+    var w = p.waiver || {};
+    $('waiver').className = 'status ' + (w.valid ? 'good' : 'bad');
+    $('waiverText').textContent = w.valid ? w.message : (w.message || 'Waiver not signed yet.');
+    $('waiverAction').style.display = w.valid ? 'none' : 'block';
+    $('offline').style.display = offline ? 'block' : 'none';
+    $('passCard').style.display = 'block'; $('tips').style.display = 'block'; $('noPass').style.display = 'none';
+  }
+  function noPass(text) {
+    OS_APP.clear();
+    $('passCard').style.display = 'none'; $('tips').style.display = 'none'; $('waiverAction').style.display = 'none';
+    $('noPass').style.display = 'block';
+    OS_APP.show(msg, text);
+  }
+
+  $('forget').addEventListener('click', function (e) {
+    e.preventDefault();
+    if (confirm('Remove your pass from this phone? You can get it back by email.')) { OS_APP.clear(); location.replace('index.html'); }
+  });
+
+  if (!token) return noPass('No pass on this phone yet.');
+  if (/welcome=1/.test(location.search)) OS_APP.show(msg, "You're registered. We also emailed you this link.", 'ok');
+
+  // 2. Show the saved copy at once (works with no signal), then refresh from the server.
+  var cached = OS_APP.getCachedPass();
+  if (cached) render(cached, true);
+  OS_APP.api({ action: 'getMyPass', token: token }).then(function (r) {
+    if (r.ok && r.pass) { OS_APP.setCachedPass(r.pass); render(r.pass, false); return; }
+    if (r.error === 'BAD_LINK' || r.error === 'ON_HOLD') return noPass(r.message);
+    if (!cached) OS_APP.show(msg, r.message || 'Something went wrong. Please try again.');
+  }).catch(function () {
+    if (!cached) OS_APP.show(msg, OS_APP.NETWORK_MSG);
+  });
+})();
+</script>
+</body></html>
