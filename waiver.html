@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0D0D0D">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="ONE SOUTH">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="stylesheet" href="assets/app.css">
+<title>Sign the waiver · ONE SOUTH</title>
+<style>
+.waiver { background:var(--ivory); color:#111; border-radius:12px; padding:16px 18px; max-height:55vh; overflow-y:auto; font-size:15px; line-height:1.5; -webkit-overflow-scrolling:touch; }
+.waiver h1 { font-size:19px; color:#111; } .waiver h2, .waiver h3 { font-size:16px; color:#111; margin:16px 0 6px; } .waiver p { margin:0 0 10px; }
+.details { font-size:15px; color:var(--silver); } .details b { color:var(--ivory); }
+.padwrap { position:relative; background:#fff; border-radius:10px; margin-top:6px; }
+#pad { display:block; width:100%; height:170px; touch-action:none; border-radius:10px; }
+.padline { position:absolute; left:16px; right:16px; bottom:38px; border-bottom:1px solid #bbb; pointer-events:none; }
+.padhint { position:absolute; left:18px; bottom:14px; color:#888; font-size:13px; pointer-events:none; }
+.clear { position:absolute; right:10px; top:8px; background:#eee; color:#333; border:0; border-radius:6px; padding:6px 10px; font-size:14px; }
+.scrollnote { font-size:13px; color:var(--silver); margin:8px 0 0; }
+</style>
+</head><body><main>
+<img class="logo" src="assets/logo-320.png" alt="ONE SOUTH">
+<p class="tagline">Fitness. Culture. Celebration.</p>
+<div id="msg" class="msg" role="status"></div>
+<div id="loading" class="small">Loading the waiver…</div>
+<div id="minor" style="display:none"><p class="lead">You're under 18, so a parent or guardian needs to sign for you. That's coming soon. For now please ask at the front desk.</p><a class="btn btn-ghost" href="pass.html">Back to my pass</a></div>
+<div id="done" style="display:none">
+  <div class="msg show ok" id="doneText"></div>
+  <a class="btn btn-gold" href="pass.html">Back to my pass</a>
+</div>
+<form id="form" style="display:none" novalidate>
+  <h1>Liability waiver</h1>
+  <p class="lead">Please read it all the way through, then sign below.</p>
+  <div id="waiver" class="waiver" tabindex="0" aria-label="Waiver text"></div>
+  <p id="scrollNote" class="scrollnote">Scroll to the end of the waiver to continue.</p>
+
+  <h2>Your details</h2>
+  <p class="details" id="details"></p>
+  <p class="small">Wrong details? Ask at the front desk before you sign.</p>
+
+  <label for="typed_name">Type your full name</label>
+  <input id="typed_name" type="text" autocomplete="name" maxlength="90" required>
+
+  <label>Sign with your finger</label>
+  <div class="padwrap">
+    <canvas id="pad" aria-label="Signature box"></canvas>
+    <div class="padline"></div><div class="padhint">Sign above the line</div>
+    <button type="button" class="clear" id="clear">Clear</button>
+  </div>
+
+  <label class="check"><input id="esign" type="checkbox"> I agree to sign this waiver electronically, and that my electronic signature counts the same as signing on paper.</label>
+  <label class="check"><input id="agree" type="checkbox"> I have read this waiver, I understand it, and I agree to it. I am 18 or older.</label>
+  <button id="go" class="btn btn-gold" type="submit">Sign waiver</button>
+  <a class="btn btn-ghost" href="pass.html">Not now</a>
+</form>
+<p class="foot">ONE SOUTH · 1 South Morton Avenue, Morton, PA 19070</p>
+</main>
+<script src="assets/app.js"></script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var msg = $('msg'), token = OS_APP.getToken(), versionId = null, readToEnd = false;
+  if (!token) { location.replace('pass.html'); return; }
+
+  // Only these tags may appear in the waiver text. Everything else is dropped (belt and braces:
+  // the server already builds this HTML from plain text).
+  function safeHtml(html) {
+    var doc = new DOMParser().parseFromString('<div>' + html + '</div>', 'text/html');
+    var out = document.createElement('div');
+    (function copy(from, to) {
+      Array.prototype.forEach.call(from.childNodes, function (n) {
+        if (n.nodeType === 3) { to.appendChild(document.createTextNode(n.nodeValue)); return; }
+        if (n.nodeType !== 1) return;
+        var tag = n.tagName.toLowerCase();
+        if (['h1','h2','h3','p','strong','b','br','em','ul','ol','li'].indexOf(tag) === -1) { copy(n, to); return; }
+        var el = document.createElement(tag); to.appendChild(el); copy(n, el);
+      });
+    })(doc.body.firstChild, out);
+    return out;
+  }
+
+  OS_APP.api({ action: 'getWaiver', token: token }).then(function (r) {
+    $('loading').style.display = 'none';
+    if (!r.ok) {
+      if (r.error === 'BAD_LINK' || r.error === 'ON_HOLD') { OS_APP.clear(); }
+      return OS_APP.show(msg, r.message || 'Something went wrong. Please try again.');
+    }
+    if (r.is_minor) { $('minor').style.display = 'block'; return; }
+    if (r.status && r.status.valid) {
+      $('doneText').textContent = 'Your waiver is already signed. ' + r.status.message + '.';
+      $('done').style.display = 'block'; return;
+    }
+    versionId = r.waiver.version_id;
+    $('waiver').appendChild(safeHtml(r.waiver.html));
+    var c = r.customer;
+    $('details').innerHTML = '';
+    [['Name', c.first_name + ' ' + c.last_name], ['Date of birth', c.date_of_birth], ['Email', c.email]].forEach(function (p) {
+      var line = document.createElement('div'); var b = document.createElement('b'); b.textContent = p[0] + ': ';
+      line.appendChild(b); line.appendChild(document.createTextNode(p[1])); $('details').appendChild(line);
+    });
+    $('typed_name').placeholder = c.first_name + ' ' + c.last_name;
+    $('form').style.display = 'block';
+    sizePad(); checkScroll();
+  }).catch(function () { $('loading').style.display = 'none'; OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+
+  // Must scroll the waiver to the end before signing.
+  function checkScroll() {
+    var w = $('waiver');
+    if (w.scrollTop + w.clientHeight >= w.scrollHeight - 24) { readToEnd = true; $('scrollNote').style.display = 'none'; }
+  }
+  $('waiver').addEventListener('scroll', checkScroll);
+
+  // ---- signature pad (pointer events: finger, stylus or mouse) ----
+  var pad = $('pad'), ctx = pad.getContext('2d'), drawing = false, last = null, inked = 0;
+  function sizePad() {
+    var ratio = Math.max(window.devicePixelRatio || 1, 1), rect = pad.getBoundingClientRect();
+    pad.width = rect.width * ratio; pad.height = rect.height * ratio;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111';
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, rect.width, rect.height);
+    inked = 0;
+  }
+  function pos(e) { var r = pad.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  pad.addEventListener('pointerdown', function (e) { e.preventDefault(); pad.setPointerCapture(e.pointerId); drawing = true; last = pos(e); });
+  pad.addEventListener('pointermove', function (e) {
+    if (!drawing) return; e.preventDefault();
+    var p = pos(e); ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+    inked += Math.hypot(p.x - last.x, p.y - last.y); last = p;
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (t) { pad.addEventListener(t, function () { drawing = false; }); });
+  $('clear').addEventListener('click', sizePad);
+  window.addEventListener('resize', function () { if (!inked) sizePad(); });
+
+  $('form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (!readToEnd) return OS_APP.show(msg, 'Please scroll to the end of the waiver first.');
+    if (!$('typed_name').value.trim()) return OS_APP.show(msg, 'Please type your full name.');
+    if (inked < 60) return OS_APP.show(msg, 'Please sign in the white box.');
+    if (!$('esign').checked) return OS_APP.show(msg, 'Please agree to sign electronically.');
+    if (!$('agree').checked) return OS_APP.show(msg, 'Please confirm you have read and agree to the waiver.');
+    var btn = $('go'); OS_APP.hide(msg); OS_APP.busy(btn, true, 'Signing…');
+    OS_APP.api({ action: 'signWaiver', token: token, version_id: versionId, typed_name: $('typed_name').value.trim(),
+      signature_png: pad.toDataURL('image/png'), esign_consent: true, agree: true,
+      device_info: navigator.userAgent.slice(0, 200) }).then(function (r) {
+      if (r.ok) {
+        if (r.pass) OS_APP.setCachedPass(r.pass);
+        $('form').style.display = 'none';
+        $('doneText').textContent = r.status === 'ALREADY_SIGNED' ? 'Your waiver was already signed. You\'re all set.'
+          : 'Signed. A copy is on its way to your email. You\'re all set to check in.';
+        $('done').style.display = 'block'; window.scrollTo(0, 0); return;
+      }
+      OS_APP.show(msg, r.message || 'Something went wrong. Please try again.'); OS_APP.busy(btn, false, 'Sign waiver');
+    }).catch(function () { OS_APP.show(msg, OS_APP.NETWORK_MSG); OS_APP.busy(btn, false, 'Sign waiver'); });
+  });
+})();
+</script>
+</body></html>

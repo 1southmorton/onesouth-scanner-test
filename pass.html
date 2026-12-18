@@ -24,7 +24,9 @@
   <p id="offline" class="small" style="display:none;margin:12px 0 0">Offline copy. Your QR code still works at the door.</p>
 </div>
 <div id="waiverAction" style="display:none">
-  <p class="small">You need a signed waiver before you can check in. You will be able to sign it right here soon.</p>
+  <a id="signBtn" class="btn btn-gold" href="waiver.html">Read and sign the waiver</a>
+  <p id="minorNote" class="small" style="display:none">Under 18: a parent or guardian needs to sign for you. Please ask at the front desk.</p>
+  <p class="small">You need a signed waiver before you can check in.</p>
 </div>
 <div id="noPass" style="display:none">
   <a class="btn btn-gold" href="register.html">Get my pass</a>
@@ -64,6 +66,8 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
     $('waiver').className = 'status ' + (w.valid ? 'good' : 'bad');
     $('waiverText').textContent = w.valid ? w.message : (w.message || 'Waiver not signed yet.');
     $('waiverAction').style.display = w.valid ? 'none' : 'block';
+    $('signBtn').style.display = p.is_minor ? 'none' : 'block';
+    $('minorNote').style.display = p.is_minor ? 'block' : 'none';
     $('offline').style.display = offline ? 'block' : 'none';
     $('passCard').style.display = 'block'; $('tips').style.display = 'block'; $('noPass').style.display = 'none';
   }
