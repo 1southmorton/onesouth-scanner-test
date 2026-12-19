@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0D0D0D">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="ONE SOUTH">
+<link rel="icon" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="stylesheet" href="assets/app.css">
+<meta name="robots" content="noindex">
+<title>Front desk · ONE SOUTH</title>
+<style>
+main { max-width:560px; }
+.top { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px; }
+.top img { width:90px; }
+.who { font-size:13px; color:var(--silver); text-align:right; }
+.who a { font-size:13px; }
+.sess { display:block; width:100%; text-align:left; background:var(--charcoal); color:var(--ivory); border:1px solid #444; border-radius:10px; padding:14px; margin:10px 0; font-size:17px; cursor:pointer; }
+.sess small { display:block; color:var(--silver); font-size:14px; margin-top:3px; }
+select { width:100%; padding:13px 12px; font-size:17px; color:var(--ivory); background:var(--charcoal); border:1px solid #444; border-radius:8px; }
+.bar { display:flex; justify-content:space-between; align-items:center; background:var(--charcoal); border-radius:10px; padding:12px 14px; margin-bottom:12px; }
+.bar b { color:var(--gold); } .count { font-size:22px; font-weight:800; }
+.tabs { display:flex; gap:8px; margin:8px 0 12px; } .tabs button { flex:1; padding:11px; border-radius:8px; border:1px solid #555; background:transparent; color:var(--ivory); font-size:16px; font-weight:700; }
+.tabs button.on { background:var(--gold); color:var(--black); border-color:var(--gold); }
+#viewer { position:relative; background:#000; border-radius:12px; overflow:hidden; aspect-ratio:1/1; }
+#video { width:100%; height:100%; object-fit:cover; display:block; }
+.frame { position:absolute; inset:18%; border:3px solid var(--gold); border-radius:14px; pointer-events:none; }
+.res { position:fixed; inset:0; display:none; flex-direction:column; justify-content:center; align-items:center; text-align:center; padding:30px; z-index:10; }
+.res.show { display:flex; } .res.ok { background:#1f7a3a; } .res.bad { background:#a3271b; } .res.info { background:#6b5a22; }
+.res h2 { font-size:44px; margin:0 0 10px; color:#fff; letter-spacing:1px; } .res .nm { font-size:28px; font-weight:800; color:#fff; }
+.res p { font-size:19px; color:#fff; max-width:420px; } .res .btn { max-width:320px; background:#fff; color:#111; }
+.hit { display:flex; justify-content:space-between; align-items:center; background:var(--charcoal); border:1px solid #444; border-radius:10px; padding:12px 14px; margin:8px 0; }
+.hit button { padding:10px 14px; border-radius:8px; border:0; background:var(--gold); color:var(--black); font-weight:800; font-size:15px; }
+.hidden { display:none; }
+</style>
+</head><body><main>
+<div class="top"><img src="assets/logo-320.png" alt="ONE SOUTH"><div class="who" id="who"></div></div>
+<div id="msg" class="msg" role="status"></div>
+
+<!-- 1. Sign in -->
+<section id="signin" class="hidden">
+  <h1>Front desk sign-in</h1>
+  <p class="lead">Staff only. We'll email you a 6-digit code.</p>
+  <form id="emailForm" novalidate>
+    <label for="email">Your work email</label>
+    <input id="email" type="email" autocomplete="email" inputmode="email">
+    <button class="btn btn-gold" id="sendCode" type="submit">Email me a code</button>
+  </form>
+  <form id="codeForm" class="hidden" novalidate>
+    <label for="code">6-digit code</label>
+    <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
+    <button class="btn btn-gold" id="verify" type="submit">Sign in</button>
+    <button class="btn btn-ghost" id="restart" type="button">Use a different email</button>
+  </form>
+</section>
+
+<!-- 2. Pick a class -->
+<section id="pick" class="hidden">
+  <h1>Today's classes</h1>
+  <div id="sessions"></div>
+  <h2>Start a class now</h2>
+  <p class="small">For a class that isn't on today's list yet. You'll be recorded as its instructor.</p>
+  <select id="classType"></select>
+  <button class="btn btn-ghost" id="startNow" type="button">Start class now</button>
+</section>
+
+<!-- 3. Check people in -->
+<section id="desk" class="hidden">
+  <div class="bar"><div><b id="sessName"></b><br><span class="small" id="sessTime"></span></div><div class="count" id="count"></div></div>
+  <div class="tabs"><button id="tabScan" class="on">Scan QR</button><button id="tabName">Find by name</button></div>
+  <div id="scanPane">
+    <div id="viewer"><video id="video" playsinline muted></video><div class="frame"></div></div>
+    <p class="small" id="camNote">Starting camera…</p>
+  </div>
+  <div id="namePane" class="hidden">
+    <form id="searchForm" novalidate><label for="q">Customer name</label><input id="q" type="text" autocomplete="off">
+    <button class="btn btn-ghost" type="submit">Search</button></form>
+    <div id="hits"></div>
+  </div>
+  <button class="btn btn-ghost" id="changeClass" type="button">Change class</button>
+</section>
+</main>
+
+<div class="res" id="res" role="alert"><h2 id="resTitle"></h2><div class="nm" id="resName"></div><p id="resMsg"></p><button class="btn" id="resNext">Next person</button></div>
+
+<script src="vendor/jsQR.js"></script>
+<script src="assets/app.js"></script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var msg = $('msg'), KEY = 'os.staffToken', SKEY = 'os.deskSession';
+  var auth = null, session = null, email = '';
+  try { auth = JSON.parse(localStorage.getItem(KEY) || 'null'); session = JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch (e) {}
+  if (auth && auth.expires_at < Date.now()) auth = null;
+
+  function show(id) { ['signin', 'pick', 'desk'].forEach(function (s) { $(s).classList.toggle('hidden', s !== id); }); OS_APP.hide(msg); }
+  function who() {
+    $('who').innerHTML = '';
+    if (!auth) return;
+    $('who').appendChild(document.createTextNode(auth.staff.first_name + ' · ' + auth.staff.role + ' '));
+    var a = document.createElement('a'); a.href = '#'; a.textContent = 'Sign out';
+    a.onclick = function (e) { e.preventDefault(); localStorage.removeItem(KEY); localStorage.removeItem(SKEY); auth = null; session = null; stopCam(); who(); show('signin'); };
+    $('who').appendChild(document.createElement('br')); $('who').appendChild(a);
+  }
+  function call(body) {
+    if (auth) body.staff_token = auth.staff_token;
+    return OS_APP.api(body).then(function (r) {
+      if (!r.ok && r.error === 'STAFF_SIGNIN') { localStorage.removeItem(KEY); auth = null; who(); show('signin'); }
+      return r;
+    });
+  }
+  function time(iso) { var d = new Date(iso); return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+
+  // ---- 1. sign in ----
+  $('emailForm').onsubmit = function (e) {
+    e.preventDefault(); email = $('email').value.trim();
+    if (!/^\S+@\S+\.\S+$/.test(email)) return OS_APP.show(msg, 'Please enter your work email.');
+    OS_APP.busy($('sendCode'), true, 'Sending…');
+    OS_APP.api({ action: 'staffRequestCode', email: email }).then(function (r) {
+      OS_APP.busy($('sendCode'), false, 'Email me a code');
+      if (!r.ok) return OS_APP.show(msg, r.message);
+      $('emailForm').classList.add('hidden'); $('codeForm').classList.remove('hidden'); $('code').focus();
+      OS_APP.show(msg, 'If that email is on the staff list, a code is on its way.', 'ok');
+    }).catch(function () { OS_APP.busy($('sendCode'), false, 'Email me a code'); OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+  };
+  $('restart').onclick = function () { $('codeForm').classList.add('hidden'); $('emailForm').classList.remove('hidden'); OS_APP.hide(msg); };
+  $('codeForm').onsubmit = function (e) {
+    e.preventDefault();
+    OS_APP.busy($('verify'), true, 'Checking…');
+    OS_APP.api({ action: 'staffVerifyCode', email: email, code: $('code').value }).then(function (r) {
+      OS_APP.busy($('verify'), false, 'Sign in');
+      if (!r.ok) return OS_APP.show(msg, r.message);
+      auth = { staff_token: r.staff_token, staff: r.staff, expires_at: r.expires_at };
+      localStorage.setItem(KEY, JSON.stringify(auth)); who(); loadToday();
+    }).catch(function () { OS_APP.busy($('verify'), false, 'Sign in'); OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+  };
+
+  // ---- 2. pick a class ----
+  function loadToday() {
+    show('pick'); $('sessions').textContent = 'Loading…';
+    call({ action: 'deskToday' }).then(function (r) {
+      if (!r.ok) return OS_APP.show(msg, r.message);
+      $('sessions').innerHTML = '';
+      if (!r.sessions.length) $('sessions').innerHTML = '<p class="small">No classes scheduled today. Use "Start a class now".</p>';
+      r.sessions.forEach(function (x) {
+        var b = document.createElement('button'); b.className = 'sess';
+        b.appendChild(document.createTextNode(x.name));
+        var sm = document.createElement('small'); sm.textContent = time(x.start_at) + ' to ' + time(x.end_at) + ' · ' + x.count + ' of ' + x.capacity + ' checked in';
+        b.appendChild(sm); b.onclick = function () { openSession(x); }; $('sessions').appendChild(b);
+      });
+      $('classType').innerHTML = '';
+      r.class_types.forEach(function (t) { var o = document.createElement('option'); o.value = t.class_type_id; o.textContent = t.name + ' (' + t.duration_minutes + ' min)'; $('classType').appendChild(o); });
+    }).catch(function () { OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+  }
+  $('startNow').onclick = function () {
+    if (!$('classType').value) return;
+    OS_APP.busy($('startNow'), true, 'Starting…');
+    call({ action: 'startClassNow', class_type_id: $('classType').value }).then(function (r) {
+      OS_APP.busy($('startNow'), false, 'Start class now');
+      if (!r.ok) return OS_APP.show(msg, r.message);
+      openSession(r.session);
+    }).catch(function () { OS_APP.busy($('startNow'), false, 'Start class now'); OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+  };
+
+  // ---- 3. check in ----
+  function openSession(x) {
+    session = x; localStorage.setItem(SKEY, JSON.stringify(x));
+    $('sessName').textContent = x.name; $('sessTime').textContent = time(x.start_at) + ' to ' + time(x.end_at);
+    setCount(x.count, x.capacity); show('desk'); tab('scan');
+  }
+  function setCount(n, cap) { $('count').textContent = n + ' / ' + cap; session.count = n; }
+  $('changeClass').onclick = function () { stopCam(); localStorage.removeItem(SKEY); session = null; loadToday(); };
+  function tab(which) {
+    $('tabScan').classList.toggle('on', which === 'scan'); $('tabName').classList.toggle('on', which === 'name');
+    $('scanPane').classList.toggle('hidden', which !== 'scan'); $('namePane').classList.toggle('hidden', which !== 'name');
+    if (which === 'scan') startCam(); else stopCam();
+  }
+  $('tabScan').onclick = function () { tab('scan'); }; $('tabName').onclick = function () { tab('name'); $('q').focus(); };
+
+  var REASONS = { NO_WAIVER: 'No signed waiver.', WAIVER_EXPIRED: 'Waiver expired.', WAIVER_REVOKED: 'Waiver no longer valid.',
+    RESIGN_REQUIRED: 'Waiver was updated, needs to sign again.', NOW_ADULT: 'Turned 18, needs to sign their own waiver.',
+    NO_WAIVER_PUBLISHED: 'No waiver is published.', CLASS_FULL: 'Class is full.', ON_HOLD: 'Account on hold.',
+    UNKNOWN_QR: 'Not a ONE SOUTH pass.', TOO_EARLY: 'Too early for this class.', TOO_LATE: 'Check-in has closed.' };
+  function checkIn(data) {
+    scanning = false;
+    data.action = 'checkIn'; data.session_id = session.session_id;
+    return call(data).then(function (r) {
+      if (!r.ok) { OS_APP.show(msg, r.message || 'Something went wrong.'); resume(); return; }
+      var name = r.customer ? r.customer.first_name + ' ' + r.customer.last_name : '';
+      if (r.count !== undefined) setCount(r.count, r.capacity);
+      var kind = r.result === 'ADMITTED' ? 'ok' : r.result === 'ALREADY_IN' ? 'info' : 'bad';
+      $('resTitle').textContent = r.result === 'ADMITTED' ? 'ADMITTED' : r.result === 'ALREADY_IN' ? 'ALREADY IN' : 'NOT ADMITTED';
+      $('resName').textContent = name + (r.customer && r.customer.is_minor ? ' (under 18)' : '');
+      var why = r.result === 'BLOCKED' ? (r.message || REASONS[r.reason] || '') : (r.message || '');
+      $('resMsg').textContent = why.trim();
+      $('res').className = 'res show ' + kind; tone(kind === 'ok');
+      if (kind === 'ok') setTimeout(function () { if ($('res').classList.contains('show')) next(); }, 2500);
+    }).catch(function () { OS_APP.show(msg, OS_APP.NETWORK_MSG); resume(); });
+  }
+  function next() { $('res').className = 'res'; resume(); }
+  $('resNext').onclick = next;
+
+  // name search
+  $('searchForm').onsubmit = function (e) {
+    e.preventDefault(); $('hits').textContent = 'Searching…';
+    call({ action: 'deskSearch', q: $('q').value }).then(function (r) {
+      $('hits').innerHTML = '';
+      if (!r.ok) return OS_APP.show(msg, r.message);
+      if (!r.results.length) { $('hits').innerHTML = '<p class="small">No one found. They can register at the door on their phone.</p>'; return; }
+      r.results.forEach(function (c) {
+        var d = document.createElement('div'); d.className = 'hit';
+        var t = document.createElement('div'); t.textContent = c.first_name + ' ' + c.last_name;
+        var sm = document.createElement('div'); sm.className = 'small'; sm.textContent = 'Phone ending ' + c.phone_last4; t.appendChild(sm);
+        var b = document.createElement('button'); b.textContent = 'Check in'; b.onclick = function () { checkIn({ customer_id: c.customer_id }); };
+        d.appendChild(t); d.appendChild(b); $('hits').appendChild(d);
+      });
+    }).catch(function () { OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+  };
+
+  // ---- camera + QR (built-in reader when available, else jsQR) ----
+  var video = $('video'), canvas = document.createElement('canvas'), cx = canvas.getContext('2d', { willReadFrequently: true });
+  var stream = null, scanning = false, detector = null, busy = false, lastText = '', lastAt = 0;
+  function startCam() {
+    if (stream) { resume(); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('camNote').textContent = 'This browser cannot use the camera. Use "Find by name".'; return; }
+    if ('BarcodeDetector' in window) { try { detector = new BarcodeDetector({ formats: ['qr_code'] }); } catch (e) { detector = null; } }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }).then(function (s) {
+      stream = s; video.srcObject = s; return video.play();
+    }).then(function () { $('camNote').textContent = 'Hold the customer\'s QR code inside the gold box.'; resume(); })
+      .catch(function (e) { $('camNote').textContent = 'Camera blocked (' + e.name + '). Allow camera access, or use "Find by name".'; });
+  }
+  function stopCam() { scanning = false; if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; } }
+  function resume() { if (!stream || $('scanPane').classList.contains('hidden')) return; scanning = true; requestAnimationFrame(tick); }
+  function tick() {
+    if (!scanning) return;
+    if (busy || video.readyState < 2) { requestAnimationFrame(tick); return; }
+    busy = true;
+    decode().then(function (text) {
+      busy = false;
+      // ignore the same code for 4 seconds so one pass isn't scanned twice
+      if (text && !(text === lastText && Date.now() - lastAt < 4000)) { lastText = text; lastAt = Date.now(); checkIn({ qr: text }); }
+      else requestAnimationFrame(tick);
+    }).catch(function () { busy = false; requestAnimationFrame(tick); });
+  }
+  function decode() {
+    if (detector) return detector.detect(video).then(function (c) { return c.length ? c[0].rawValue : null; });
+    var w = video.videoWidth, h = video.videoHeight, k = Math.min(1, 640 / Math.max(w, h));
+    canvas.width = Math.round(w * k); canvas.height = Math.round(h * k);
+    cx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    var img = cx.getImageData(0, 0, canvas.width, canvas.height);
+    var code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+    return Promise.resolve(code ? code.data : null);
+  }
+  function tone(good) {
+    try { var a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator();
+      o.frequency.value = good ? 880 : 220; o.connect(a.destination); o.start(); o.stop(a.currentTime + (good ? 0.12 : 0.4)); } catch (e) {}
+  }
+
+  // ---- start ----
+  who();
+  if (!auth) show('signin'); else if (session) openSession(session); else loadToday();
+})();
+</script>
+</body></html>
