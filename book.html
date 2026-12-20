@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0D0D0D">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="stylesheet" href="assets/app.css">
+<title>Rent the space · ONE SOUTH</title>
+<style>
+select, input[type=number], textarea { width:100%; padding:13px 12px; font-size:17px; color:var(--ivory); background:var(--charcoal); border:1px solid #444; border-radius:8px; font-family:inherit; }
+textarea { min-height:90px; resize:vertical; }
+select:focus, textarea:focus, input[type=number]:focus { outline:2px solid var(--gold); border-color:var(--gold); }
+h2 { color:var(--gold); font-size:17px; margin:26px 0 4px; }
+.day { font-size:15px; }
+.day ul { list-style:none; padding:0; margin:8px 0; }
+.day li { display:flex; justify-content:space-between; padding:7px 0; border-bottom:1px solid #2a2a2a; }
+.free { color:#d6f5da; } .busy { color:#ffd2c9; }
+.est table { width:100%; border-collapse:collapse; font-size:15px; }
+.est td { padding:6px 0; border-bottom:1px solid #2a2a2a; } .est td:last-child { text-align:right; }
+.est .tot td { font-weight:700; color:var(--gold); border-bottom:0; }
+.fit { font-weight:700; margin-top:10px; } .fit.yes { color:#d6f5da; } .fit.no { color:#ffd2c9; }
+</style>
+</head><body><main>
+<a href="index.html"><img class="logo" src="assets/logo-320.png" alt="ONE SOUTH"></a>
+<p class="tagline">Fitness. Culture. Celebration.</p>
+<h1>Rent the space</h1>
+<p class="lead">Birthdays, showers, repasts, meetings, shoots and workshops. Pick a time to see if it is open and what it costs. Sending this is a request: we reply with a quote, and nothing is charged now.</p>
+
+<form id="f" novalidate>
+  <h2>Your event</h2>
+  <label for="event_type">Type of event</label>
+  <select id="event_type" required><option value="">Loading…</option></select>
+  <div id="spaceWrap" style="display:none"><label for="space_id">Space</label><select id="space_id"></select></div>
+  <label for="date">Date</label>
+  <input id="date" type="date" required>
+  <div class="row">
+    <div><label for="start_time">Starts</label><select id="start_time" required></select></div>
+    <div><label for="end_time">Ends</label><select id="end_time" required></select></div>
+  </div>
+  <p class="small" id="hoursNote"></p>
+  <label for="guest_count">How many guests?</label>
+  <input id="guest_count" type="number" inputmode="numeric" min="1" max="500" required>
+  <label class="check"><input id="alcohol" type="checkbox"> There will be beer or wine (served by a licensed bartender).</label>
+  <label class="check"><input id="minors" type="checkbox"> Guests under 18 will attend.</label>
+  <label class="check"><input id="physical_activity" type="checkbox"> The event includes physical activity (dance, fitness, games on the floor).</label>
+
+  <div class="card day" id="day" style="display:none"></div>
+  <div class="card est" id="est" style="display:none"></div>
+
+  <h2>About you</h2>
+  <label for="contact_name">Your name</label>
+  <input id="contact_name" type="text" autocomplete="name" maxlength="80" required>
+  <label for="email">Email</label>
+  <input id="email" type="email" autocomplete="email" inputmode="email" maxlength="120" required>
+  <label for="phone">Mobile number</label>
+  <input id="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="610-555-0123" required>
+  <label for="notes">Anything else we should know? (optional)</label>
+  <textarea id="notes" maxlength="1000" placeholder="Decorations, food, music, setup ideas…"></textarea>
+  <div class="hp" aria-hidden="true"><label for="website">Website</label><input id="website" type="text" tabindex="-1" autocomplete="off"></div>
+  <div id="msg" class="msg" role="status"></div>
+  <button id="go" class="btn btn-gold" type="submit">Send my request</button>
+</form>
+<p class="foot">ONE SOUTH · 1 South Morton Avenue, Morton, PA 19070</p>
+</main>
+<script src="assets/app.js"></script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var msg = $('msg'), btn = $('go'), opts = null, seq = 0, timer = null;
+
+  function t12(hhmm) {
+    var p = hhmm.split(':'), h = +p[0], m = p[1], ap = h >= 12 ? 'PM' : 'AM';
+    return (h % 12 || 12) + (m === '00' ? '' : ':' + m) + ' ' + ap;
+  }
+  function mins(hhmm) { var p = hhmm.split(':'); return +p[0] * 60 + +p[1]; }
+  function hhmm(m) { return ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + m % 60).slice(-2); }
+  function money(n) { return '$' + Number(n).toFixed(Number(n) % 1 ? 2 : 0); }
+  function opt(sel, value, text) { var o = document.createElement('option'); o.value = value; o.textContent = text; sel.appendChild(o); }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+  function fillTimes() {
+    var first = mins(opts.open) + opts.setup_minutes, last = mins(opts.close) - opts.cleanup_minutes;
+    var s = $('start_time'), e = $('end_time'), sv = s.value, ev = e.value;
+    s.innerHTML = ''; e.innerHTML = '';
+    for (var m = first; m <= last - 60; m += 30) opt(s, hhmm(m), t12(hhmm(m)));
+    for (m = first + 60; m <= last; m += 30) opt(e, hhmm(m), t12(hhmm(m)));
+    s.value = sv || '18:00'; e.value = ev || '22:00';
+    if (!s.value) s.selectedIndex = 0; if (!e.value) e.selectedIndex = e.options.length - 1;
+    $('hoursNote').textContent = 'Events can run ' + t12(hhmm(first)) + ' to ' + t12(hhmm(last)) + '. We add ' +
+      opts.setup_minutes + ' minutes before and ' + opts.cleanup_minutes + ' after for setup and cleanup.' +
+      (opts.music_off ? ' Music off by ' + t12(opts.music_off) + '.' : '');
+  }
+
+  OS_APP.api({ action: 'rentalOptions' }).then(function (r) {
+    if (!r.ok) throw new Error(r.message);
+    opts = r;
+    var t = $('event_type'); t.innerHTML = ''; opt(t, '', 'Choose one');
+    r.event_types.forEach(function (x) { opt(t, x, x); });
+    r.spaces.forEach(function (s) { opt($('space_id'), s.space_id, s.name + ' (up to ' + s.capacity + ')'); });
+    if (r.spaces.length > 1) $('spaceWrap').style.display = '';
+    $('date').min = r.first_date; $('date').max = r.last_date;
+    fillTimes();
+  }).catch(function () { OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+
+  function check() {
+    clearTimeout(timer);
+    timer = setTimeout(runCheck, 250);
+  }
+  function runCheck() {
+    if (!opts || !$('date').value) return;
+    var my = ++seq;
+    var body = { action: 'rentalAvailability', date: $('date').value, space_id: $('space_id').value,
+      start_time: $('start_time').value, end_time: $('end_time').value,
+      event_type: $('event_type').value || 'Birthday', alcohol: $('alcohol').checked };
+    $('day').style.display = ''; $('day').textContent = 'Checking the calendar…';
+    OS_APP.api(body).then(function (r) {
+      if (my !== seq) return;
+      if (!r.ok) { $('day').textContent = r.message || 'Could not check that date.'; $('est').style.display = 'none'; return; }
+      showDay(r); showEstimate(r);
+    }).catch(function () { if (my === seq) $('day').textContent = OS_APP.NETWORK_MSG; });
+  }
+  function showDay(r) {
+    var d = $('day'); d.innerHTML = '';
+    var date = new Date(r.date + 'T12:00:00');
+    d.appendChild(el('b', '', date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })));
+    var ul = el('ul');
+    if (!r.free.length) ul.appendChild(el('li', 'busy', 'No open time for an event this day.'));
+    r.free.forEach(function (f) { var li = el('li', 'free'); li.appendChild(el('span', '', 'Open for events')); li.appendChild(el('span', '', t12(f.from) + ' – ' + t12(f.to))); ul.appendChild(li); });
+    r.busy.forEach(function (b) { var li = el('li', 'busy'); li.appendChild(el('span', '', b.label)); li.appendChild(el('span', '', t12(b.from) + ' – ' + t12(b.to))); ul.appendChild(li); });
+    d.appendChild(ul);
+    if (r.fits !== undefined) d.appendChild(el('div', 'fit ' + (r.fits ? 'yes' : 'no'), r.fits ? 'Your time is open.' : r.reason));
+  }
+  function showEstimate(r) {
+    var e = $('est');
+    if (!r.estimate || !$('event_type').value) { e.style.display = 'none'; return; }
+    var x = r.estimate; e.innerHTML = ''; e.style.display = '';
+    e.appendChild(el('b', '', 'Estimate' + (x.peak ? ' (peak time)' : '')));
+    var tb = el('table');
+    x.lines.forEach(function (l) { var tr = el('tr'); tr.appendChild(el('td', '', l.description)); tr.appendChild(el('td', '', money(l.amount))); tb.appendChild(tr); });
+    var tr = el('tr', 'tot'); tr.appendChild(el('td', '', 'Total')); tr.appendChild(el('td', '', money(x.total))); tb.appendChild(tr);
+    e.appendChild(tb);
+    e.appendChild(el('p', 'small', 'To book: ' + x.deposit_percent + '% deposit (' + money(x.deposit) + ', non-refundable) when you sign. ' +
+      'The rest is charged 14 days before. We also place a ' + money(x.damage_hold) + ' hold on your card the day before, released after the event if all is well. Final price is in your quote.'));
+  }
+
+  ['event_type', 'space_id', 'date', 'start_time', 'end_time', 'alcohol'].forEach(function (id) { $(id).addEventListener('change', check); });
+
+  $('f').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    OS_APP.hide(msg);
+    var body = { action: 'rentalInquiry', website: $('website').value };
+    ['event_type', 'space_id', 'date', 'start_time', 'end_time', 'guest_count', 'contact_name', 'email', 'phone', 'notes']
+      .forEach(function (id) { body[id] = $(id).value; });
+    ['alcohol', 'minors', 'physical_activity'].forEach(function (id) { body[id] = $(id).checked; });
+    if (!body.event_type) return OS_APP.show(msg, 'Please pick the type of event.');
+    if (!body.date) return OS_APP.show(msg, 'Please pick a date.');
+    OS_APP.busy(btn, true, 'Sending…');
+    OS_APP.api(body).then(function (r) {
+      if (!r.ok) { OS_APP.show(msg, r.message || 'Something went wrong. Please try again.'); return; }
+      $('f').innerHTML = '';
+      var c = el('div', 'msg show ok', 'Thanks, we have your request' + (r.inquiry_id ? ' (reference ' + r.inquiry_id + ')' : '') +
+        '. The owners will reply by email or phone with a quote, usually within one business day. Nothing is booked or charged yet.');
+      $('f').appendChild(c);
+      var a = el('a', 'btn btn-ghost', 'Back to home'); a.href = 'index.html'; $('f').appendChild(a);
+      window.scrollTo(0, 0);
+    }).catch(function () { OS_APP.show(msg, OS_APP.NETWORK_MSG); })
+      .then(function () { if (document.body.contains(btn)) OS_APP.busy(btn, false, 'Send my request'); });
+  });
+})();
+</script>
+</body></html>
