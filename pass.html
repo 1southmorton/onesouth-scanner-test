@@ -47,6 +47,18 @@
   <div id="bookingList"></div>
   <a class="btn btn-gold" href="schedule.html">Book a class</a>
 </div>
+<div id="member" class="card" style="display:none">
+  <h2 style="margin-top:0">My membership</h2>
+  <div class="credits" id="memberName"></div>
+  <p class="small" id="memberNote" style="margin:4px 0 0"></p>
+  <button type="button" class="btn btn-ghost" id="manageBtn">Manage membership</button>
+  <p class="small" style="margin:0">Cancel, change your card or get receipts on Stripe's secure page.</p>
+</div>
+<div id="plans" class="card" style="display:none">
+  <h2 style="margin-top:0">Memberships</h2>
+  <div id="planList"></div>
+  <p class="small" style="margin-top:10px">Billed monthly by Stripe. Cancel any time: it stops at the end of the month you paid for.</p>
+</div>
 <div id="buy" class="card" style="display:none">
   <h2 style="margin-top:0">Buy classes</h2>
   <div id="productList"></div>
@@ -128,12 +140,14 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
     return d.toLocaleDateString('en-US', { timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric' }) + ', ' +
       d.toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' });
   }
+  var account = null;
   function renderAccount(a) {
     $('classes').style.display = 'block';
-    $('creditCount').textContent = a.membership ? 'Membership active' : (a.credits + (a.credits === 1 ? ' class credit' : ' class credits'));
-    $('creditNote').textContent = a.membership ? 'Paid through ' + a.membership.paid_through + '.' :
-      (a.next_expiry ? 'Next credit expires ' + a.next_expiry + '. ' : '') +
-      'Cancel more than ' + a.cancel_cutoff_hours + ' hours before class to get your credit back.';
+    account = a;
+    $('creditCount').textContent = a.credits + (a.credits === 1 ? ' class credit' : ' class credits');
+    $('creditNote').textContent = (a.next_expiry ? 'Next credit expires ' + a.next_expiry + '. ' : '') +
+      'Cancel more than ' + a.cancel_cutoff_hours + ' hours before class to get your ' + (a.membership ? 'class' : 'credit') + ' back.';
+    renderMembership(a.membership);
     var list = $('bookingList'); list.textContent = '';
     if (!a.bookings.length) { list.appendChild(el('p', 'small', 'No upcoming classes.')); return; }
     a.bookings.forEach(function (b) {
@@ -150,11 +164,30 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
       list.appendChild(row);
     });
   }
+  function renderMembership(m) {
+    $('member').style.display = m ? 'block' : 'none';
+    if (!m) return;
+    $('memberName').textContent = m.name + (m.status === 'Past due' ? ' (payment problem)' : '');
+    var note = m.unlimited ? 'Book as many classes as you like. ' :
+      m.used + ' of ' + m.allowance + ' classes used this month (resets ' + m.month_ends + '). ';
+    note += m.status === 'Past due' ? 'Your last payment did not go through. Tap Manage membership to update your card.' :
+      m.cancel_at ? 'Cancelled: ends ' + m.cancel_at + '.' : 'Renews ' + m.paid_through + '.';
+    $('memberNote').textContent = note;
+  }
+  $('manageBtn').addEventListener('click', function () {
+    var btn = $('manageBtn'); btn.disabled = true; OS_APP.hide(msg);
+    OS_APP.api({ action: 'membershipPortal', token: token }).then(function (r) {
+      if (r.ok && r.url) { location.href = r.url; return; }
+      btn.disabled = false; OS_APP.show(msg, r.message || 'Something went wrong. Please try again.');
+    }).catch(function () { btn.disabled = false; OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+  });
   function cancel(b, btn) {
     var late = b.status === 'Booked' && new Date(b.start_at) - new Date() < $('classes').dataset.cutoff * 3600000;
+    var member = account && account.membership;
     var q = b.status === 'Waitlisted' ? 'Leave the waitlist for ' + b.name + '?' :
-      late ? 'It is less than ' + $('classes').dataset.cutoff + ' hours before class, so your credit will NOT come back. Cancel anyway?' :
-      'Cancel ' + b.name + ' on ' + when(b.start_at) + '? Your credit comes back.';
+      late ? 'It is less than ' + $('classes').dataset.cutoff + ' hours before class, so ' +
+        (member ? 'this counts as a late cancel' : 'your credit will NOT come back') + '. Cancel anyway?' :
+      'Cancel ' + b.name + ' on ' + when(b.start_at) + '? ' + (member ? 'It will not count.' : 'Your credit comes back.');
     if (!confirm(q)) return;
     btn.disabled = true;
     OS_APP.api({ action: 'cancelBooking', token: token, booking_id: b.booking_id }).then(function (r) {
@@ -181,16 +214,36 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
     });
     $('buy').style.display = list.length ? 'block' : 'none';
   }
-  function buy(p, btn) {
+  function renderPlans(list) {
+    var box = $('planList'); box.textContent = '';
+    (list || []).forEach(function (p) {
+      var row = el('div', 'prod'), w = el('div', 'what');
+      w.appendChild(el('b', null, p.name));
+      w.appendChild(el('span', null, p.description || ''));
+      var btn = el('button', null, money(p.price) + '/mo'); btn.type = 'button';
+      btn.addEventListener('click', function () {
+        if (!confirm('Join ' + p.name + ' for ' + money(p.price) + ' a month? Stripe charges your card every month until you cancel.')) return;
+        buy(p, btn, 'startMembership');
+      });
+      row.appendChild(w); row.appendChild(btn); box.appendChild(row);
+    });
+    $('plans').style.display = list && list.length ? 'block' : 'none';
+  }
+  function buy(p, btn, action) {
     btn.disabled = true; OS_APP.hide(msg);
-    OS_APP.api({ action: 'startCheckout', token: token, product_id: p.product_id }).then(function (r) {
+    OS_APP.api({ action: action || 'startCheckout', token: token, product_id: p.product_id }).then(function (r) {
       if (r.ok && r.url) { location.href = r.url; return; }
       btn.disabled = false; OS_APP.show(msg, r.message || 'Something went wrong. Please try again.');
     }).catch(function () { btn.disabled = false; OS_APP.show(msg, OS_APP.NETWORK_MSG); });
   }
   var qs = new URLSearchParams(location.search);
   var paid = qs.get('paid');
-  if (paid || qs.get('buy')) history.replaceState(null, '', location.pathname);
+  if (qs.get('portal')) {
+    OS_APP.api({ action: 'refreshMembership', token: token }).then(function (r) {
+      if (r.ok && r.account) renderAccount(r.account);
+    }).catch(function () {});
+  }
+  if (paid || qs.get('buy') || qs.get('portal')) history.replaceState(null, '', location.pathname);
   if (qs.get('buy') === 'cancelled') OS_APP.show(msg, 'Payment cancelled. Nothing was charged.');
   if (paid) {
     OS_APP.show(msg, 'Checking your payment…', 'ok');
@@ -201,7 +254,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
     }).catch(function () { OS_APP.show(msg, 'We could not confirm the payment yet. If you paid, it will show here within 15 minutes.'); });
   } else loadProducts();
   function loadProducts() {
-    OS_APP.api({ action: 'products', token: token }).then(function (r) { if (r.ok) renderProducts(r.products); }).catch(function () {});
+    OS_APP.api({ action: 'products', token: token }).then(function (r) { if (r.ok) { renderProducts(r.products); renderPlans(r.memberships); } }).catch(function () {});
   }
   if (qs.get('buy') === '1') setTimeout(function () { $('buy').scrollIntoView({ behavior: 'smooth' }); }, 1500);
 })();
