@@ -79,6 +79,10 @@ select { width:100%; padding:13px 12px; font-size:17px; color:var(--ivory); back
   <h2>Cash</h2>
   <button class="btn btn-ghost" id="cashBtn" type="button">Today's cash report</button>
   <div id="cashReport"></div>
+  <h2>My pay</h2>
+  <p class="small">Classes you taught, what each pays, and whether the owners have approved or paid it.</p>
+  <button class="btn btn-ghost" id="payBtn" type="button">Show my pay</button>
+  <div id="payReport"></div>
 </section>
 
 <!-- 3. Check people in -->
@@ -200,6 +204,36 @@ select { width:100%; padding:13px 12px; font-size:17px; color:var(--ivory); back
         var a = document.createElement('span'); a.textContent = x.time + ' ' + x.customer + ' · ' + x.item + ' · taken by ' + x.taken_by;
         var b = document.createElement('span'); b.textContent = '$' + x.amount.toFixed(2);
         d.appendChild(a); d.appendChild(b); $('cashReport').appendChild(d);
+      });
+    }).catch(function () { OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+  };
+  $('payBtn').onclick = function () {
+    var box = $('payReport');
+    box.textContent = 'Loading…';
+    call({ action: 'myPay' }).then(function (r) {
+      box.innerHTML = '';
+      if (!r.ok) return OS_APP.show(msg, r.message);
+      var h = document.createElement('p'); h.innerHTML = '<b></b>';
+      h.firstChild.textContent = 'Not paid yet: $' + r.unpaid_total.toFixed(2);
+      box.appendChild(h);
+      if (r.runs.length) {
+        var t = document.createElement('p'); t.className = 'small'; t.textContent = 'Pay periods'; box.appendChild(t);
+        r.runs.forEach(function (x) {
+          var d = document.createElement('div'); d.className = 'cashrow';
+          var a = document.createElement('span'); a.textContent = x.period + ' · ' + x.classes + ' classes · ' + x.status + (x.paid_at ? ' ' + x.paid_at : '');
+          var b = document.createElement('span'); b.textContent = '$' + x.total.toFixed(2);
+          d.appendChild(a); d.appendChild(b); box.appendChild(d);
+        });
+      }
+      var t2 = document.createElement('p'); t2.className = 'small';
+      t2.textContent = r.lines.length ? 'Classes' : 'No classes yet. A class shows here the night after you teach it.';
+      box.appendChild(t2);
+      r.lines.forEach(function (x) {
+        var d = document.createElement('div'); d.className = 'cashrow';
+        var a = document.createElement('span');
+        a.textContent = x.date + ' ' + x.time + ' ' + x.class_name + (x.headcount === null ? '' : ' · ' + x.headcount + ' in') + ' · ' + x.status;
+        var b = document.createElement('span'); b.textContent = '$' + x.amount.toFixed(2);
+        d.appendChild(a); d.appendChild(b); box.appendChild(d);
       });
     }).catch(function () { OS_APP.show(msg, OS_APP.NETWORK_MSG); });
   };
