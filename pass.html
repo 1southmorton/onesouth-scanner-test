@@ -18,6 +18,11 @@
 .bk button { flex:none; padding:8px 12px; border-radius:8px; border:1px solid #555; background:transparent; color:var(--ivory); font-weight:700; cursor:pointer; }
 .bk button:disabled { opacity:.6; cursor:wait; }
 .credits { font-size:20px; font-weight:700; color:var(--gold); }
+.prod { display:flex; gap:12px; align-items:center; padding:12px 0; border-top:1px solid #333; }
+.prod .what { flex:1; } .prod .what b { display:block; } .prod .what span { color:var(--silver); font-size:14px; }
+.prod .best { display:inline-block; font-size:11px; font-weight:700; color:var(--black); background:var(--gold); border-radius:999px; padding:2px 8px; margin-left:6px; vertical-align:middle; }
+.prod button { flex:none; padding:9px 14px; border-radius:8px; border:0; background:var(--gold); color:var(--black); font-weight:700; cursor:pointer; }
+.prod button:disabled { opacity:.6; cursor:wait; }
 </style>
 </head><body><main>
 <img class="logo" src="assets/logo-320.png" alt="ONE SOUTH">
@@ -41,6 +46,11 @@
   <p class="small" id="creditNote" style="margin:4px 0 8px"></p>
   <div id="bookingList"></div>
   <a class="btn btn-gold" href="schedule.html">Book a class</a>
+</div>
+<div id="buy" class="card" style="display:none">
+  <h2 style="margin-top:0">Buy classes</h2>
+  <div id="productList"></div>
+  <p class="small" style="margin-top:10px">Secure payment by Stripe. Apple Pay and Google Pay work too.</p>
 </div>
 <div id="noPass" style="display:none">
   <a class="btn btn-gold" href="register.html">Get my pass</a>
@@ -155,6 +165,45 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
   OS_APP.api({ action: 'myBookings', token: token }).then(function (r) {
     if (r.ok) { $('classes').dataset.cutoff = r.account.cancel_cutoff_hours; renderAccount(r.account); }
   }).catch(function () {});
+  // 4. Buy classes, and the return from Stripe.
+  function money(n) { return '$' + (Math.round(n * 100) % 100 ? n.toFixed(2) : String(Math.round(n))); }
+  function renderProducts(list) {
+    var box = $('productList'); box.textContent = '';
+    list.forEach(function (p) {
+      var row = el('div', 'prod'), w = el('div', 'what'), b = el('b', null, p.name);
+      if (p.featured) b.appendChild(el('span', 'best', 'Best value'));
+      w.appendChild(b);
+      var per = p.credits > 1 ? ' (' + money(p.price / p.credits) + ' a class)' : '';
+      w.appendChild(el('span', null, (p.description || '') + per));
+      var btn = el('button', null, money(p.price)); btn.type = 'button';
+      btn.addEventListener('click', function () { buy(p, btn); });
+      row.appendChild(w); row.appendChild(btn); box.appendChild(row);
+    });
+    $('buy').style.display = list.length ? 'block' : 'none';
+  }
+  function buy(p, btn) {
+    btn.disabled = true; OS_APP.hide(msg);
+    OS_APP.api({ action: 'startCheckout', token: token, product_id: p.product_id }).then(function (r) {
+      if (r.ok && r.url) { location.href = r.url; return; }
+      btn.disabled = false; OS_APP.show(msg, r.message || 'Something went wrong. Please try again.');
+    }).catch(function () { btn.disabled = false; OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+  }
+  var qs = new URLSearchParams(location.search);
+  var paid = qs.get('paid');
+  if (paid || qs.get('buy')) history.replaceState(null, '', location.pathname);
+  if (qs.get('buy') === 'cancelled') OS_APP.show(msg, 'Payment cancelled. Nothing was charged.');
+  if (paid) {
+    OS_APP.show(msg, 'Checking your payment…', 'ok');
+    OS_APP.api({ action: 'confirmCheckout', token: token, checkout_id: paid }).then(function (r) {
+      OS_APP.show(msg, r.message || 'Something went wrong. Please try again.', r.ok && r.status !== 'OPEN' ? 'ok' : 'err');
+      if (r.ok && r.account) { $('classes').dataset.cutoff = r.account.cancel_cutoff_hours; renderAccount(r.account); }
+      loadProducts();
+    }).catch(function () { OS_APP.show(msg, 'We could not confirm the payment yet. If you paid, it will show here within 15 minutes.'); });
+  } else loadProducts();
+  function loadProducts() {
+    OS_APP.api({ action: 'products', token: token }).then(function (r) { if (r.ok) renderProducts(r.products); }).catch(function () {});
+  }
+  if (qs.get('buy') === '1') setTimeout(function () { $('buy').scrollIntoView({ behavior: 'smooth' }); }, 1500);
 })();
 </script>
 </body></html>

@@ -67,11 +67,28 @@
       if (r.ok) { OS_APP.show(msg, r.message, 'ok'); if (r.account) setAccount(r.account); return load(); }
       btn.disabled = false;
       var text = r.message || 'Something went wrong. Please try again.';
-      if (r.error === 'NO_CREDIT') text += ' Buying classes online is coming soon; for now ask at the desk.';
+      if (r.error === 'NO_CREDIT') return payAndBook(c, btn);
       OS_APP.show(msg, text);
       if (r.error === 'FULL') load();
     }).catch(function () { btn.disabled = false; OS_APP.show(msg, OS_APP.NETWORK_MSG); });
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  // No credit: offer to pay for this one class (first-class price if they qualify) and book it straight after.
+  function payAndBook(c, btn) {
+    OS_APP.api({ action: 'products', token: token }).then(function (r) {
+      var list = (r.products || []);
+      var p = list.filter(function (x) { return x.type === 'Intro'; })[0] || list.filter(function (x) { return x.type === 'Single'; })[0];
+      if (!p) { btn.disabled = false; return OS_APP.show(msg, "You don't have a class credit. Ask at the desk."); }
+      if (!confirm("You don't have a class credit. Pay $" + p.price + ' (' + p.name + ') and book this class?\n\nOr cancel and buy a class pack on your pass page.')) {
+        btn.disabled = false;
+        return OS_APP.show(msg, 'Class packs save money: see Buy classes on your pass page.', 'ok');
+      }
+      return OS_APP.api({ action: 'startCheckout', token: token, product_id: p.product_id, session_id: c.session_id }).then(function (s2) {
+        if (s2.ok && s2.url) { location.href = s2.url; return; }
+        btn.disabled = false; OS_APP.show(msg, s2.message || 'Something went wrong. Please try again.');
+      });
+    }).catch(function () { btn.disabled = false; OS_APP.show(msg, OS_APP.NETWORK_MSG); });
   }
 
   function render(classes) {
