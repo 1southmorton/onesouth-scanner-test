@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0D0D0D">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="stylesheet" href="assets/app.css">
+<title>Class schedule · ONE SOUTH</title>
+<style>
+.day { color:var(--gold); font-size:16px; font-weight:700; margin:26px 0 6px; padding-bottom:6px; border-bottom:1px solid #333; }
+.cls { display:flex; gap:14px; align-items:flex-start; padding:12px 0; border-bottom:1px solid #222; }
+.cls .time { flex:none; width:78px; font-weight:700; }
+.cls .time small { display:block; font-weight:400; color:#9a9a9a; font-size:13px; }
+.cls .what { flex:1; }
+.cls .what b { display:block; }
+.cls .what span { color:var(--silver); font-size:14px; }
+.spots { flex:none; font-size:13px; padding:4px 8px; border-radius:999px; background:#1c2a1e; color:#d6f5da; white-space:nowrap; }
+.spots.low { background:#3a2e16; color:#ffe3b3; } .spots.full { background:#3a1b16; color:#ffd2c9; }
+.empty { color:var(--silver); text-align:center; margin:32px 0; }
+</style>
+</head><body><main>
+<a href="index.html"><img class="logo" src="assets/logo-320.png" alt="ONE SOUTH"></a>
+<p class="tagline">Fitness. Culture. Celebration.</p>
+<h1>Class schedule</h1>
+<p class="lead">The next two weeks. Booking online is coming soon; for now, come by and check in at the desk.</p>
+<div id="msg" class="msg" role="status"></div>
+<div id="list"><p class="empty">Loading classes…</p></div>
+<p class="foot">ONE SOUTH · 1 South Morton Avenue, Morton, PA 19070</p>
+</main>
+<script src="assets/app.js"></script>
+<script>
+(function () {
+  var list = document.getElementById('list'), msg = document.getElementById('msg');
+  var TZ = 'America/New_York';
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function dayLabel(d) { return d.toLocaleDateString('en-US', { timeZone: TZ, weekday: 'long', month: 'long', day: 'numeric' }); }
+  function timeLabel(d) { return d.toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }); }
+
+  OS_APP.api({ action: 'schedule' }).then(function (r) {
+    if (!r.ok) throw new Error(r.message || 'error');
+    if (r.timezone) TZ = r.timezone;
+    list.textContent = '';
+    if (!r.classes.length) { list.appendChild(el('p', 'empty', 'No classes are scheduled yet. Check back soon.')); return; }
+    var lastDay = '';
+    r.classes.forEach(function (c) {
+      var start = new Date(c.start_at), end = new Date(c.end_at);
+      var day = dayLabel(start);
+      if (day !== lastDay) { list.appendChild(el('div', 'day', day)); lastDay = day; }
+      var row = el('div', 'cls');
+      var t = el('div', 'time', timeLabel(start));
+      t.appendChild(el('small', null, Math.round((end - start) / 60000) + ' min'));
+      var w = el('div', 'what');
+      w.appendChild(el('b', null, c.name));
+      if (c.instructor) w.appendChild(el('span', null, 'with ' + c.instructor));
+      var left = Number(c.spots_left);
+      var s = el('div', 'spots' + (left === 0 ? ' full' : left <= 3 ? ' low' : ''),
+        left === 0 ? 'Full' : left + (left === 1 ? ' spot' : ' spots') + ' left');
+      row.appendChild(t); row.appendChild(w); row.appendChild(s);
+      list.appendChild(row);
+    });
+  }).catch(function () {
+    list.textContent = '';
+    OS_APP.show(msg, OS_APP.NETWORK_MSG);
+  });
+})();
+</script>
+</body></html>
