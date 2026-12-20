@@ -12,6 +12,13 @@
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <link rel="stylesheet" href="assets/app.css">
 <title>My pass · ONE SOUTH</title>
+<style>
+.bk { display:flex; gap:12px; align-items:center; padding:12px 0; border-top:1px solid #333; }
+.bk .what { flex:1; } .bk .what b { display:block; } .bk .what span { color:var(--silver); font-size:14px; }
+.bk button { flex:none; padding:8px 12px; border-radius:8px; border:1px solid #555; background:transparent; color:var(--ivory); font-weight:700; cursor:pointer; }
+.bk button:disabled { opacity:.6; cursor:wait; }
+.credits { font-size:20px; font-weight:700; color:var(--gold); }
+</style>
 </head><body><main>
 <img class="logo" src="assets/logo-320.png" alt="ONE SOUTH">
 <p class="tagline">Fitness. Culture. Celebration.</p>
@@ -27,6 +34,13 @@
   <a id="signBtn" class="btn btn-gold" href="waiver.html">Read and sign the waiver</a>
   <p id="minorNote" class="small" style="display:none">Under 18: a parent or guardian needs to sign for you. Please ask at the front desk.</p>
   <p class="small">You need a signed waiver before you can check in.</p>
+</div>
+<div id="classes" class="card" style="display:none">
+  <h2 style="margin-top:0">My classes</h2>
+  <div class="credits" id="creditCount"></div>
+  <p class="small" id="creditNote" style="margin:4px 0 8px"></p>
+  <div id="bookingList"></div>
+  <a class="btn btn-gold" href="schedule.html">Book a class</a>
 </div>
 <div id="noPass" style="display:none">
   <a class="btn btn-gold" href="register.html">Get my pass</a>
@@ -96,6 +110,51 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
   }).catch(function () {
     if (!cached) OS_APP.show(msg, OS_APP.NETWORK_MSG);
   });
+  // 3. My classes: credits and upcoming bookings, with Cancel.
+  var TZ = 'America/New_York';
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function when(iso) {
+    var d = new Date(iso);
+    return d.toLocaleDateString('en-US', { timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric' }) + ', ' +
+      d.toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' });
+  }
+  function renderAccount(a) {
+    $('classes').style.display = 'block';
+    $('creditCount').textContent = a.membership ? 'Membership active' : (a.credits + (a.credits === 1 ? ' class credit' : ' class credits'));
+    $('creditNote').textContent = a.membership ? 'Paid through ' + a.membership.paid_through + '.' :
+      (a.next_expiry ? 'Next credit expires ' + a.next_expiry + '. ' : '') +
+      'Cancel more than ' + a.cancel_cutoff_hours + ' hours before class to get your credit back.';
+    var list = $('bookingList'); list.textContent = '';
+    if (!a.bookings.length) { list.appendChild(el('p', 'small', 'No upcoming classes.')); return; }
+    a.bookings.forEach(function (b) {
+      var row = el('div', 'bk'), w = el('div', 'what');
+      w.appendChild(el('b', null, b.name + (b.status === 'Waitlisted' ? ' (waitlist #' + b.waitlist_position + ')' : '')));
+      w.appendChild(el('span', null, when(b.start_at) + (b.instructor ? ' with ' + b.instructor : '') +
+        (b.class_status === 'Cancelled' ? ' (class cancelled)' : '')));
+      row.appendChild(w);
+      if (new Date(b.start_at) > new Date() && b.class_status !== 'Cancelled') {
+        var btn = el('button', null, b.status === 'Waitlisted' ? 'Leave' : 'Cancel'); btn.type = 'button';
+        btn.addEventListener('click', function () { cancel(b, btn); });
+        row.appendChild(btn);
+      }
+      list.appendChild(row);
+    });
+  }
+  function cancel(b, btn) {
+    var late = b.status === 'Booked' && new Date(b.start_at) - new Date() < $('classes').dataset.cutoff * 3600000;
+    var q = b.status === 'Waitlisted' ? 'Leave the waitlist for ' + b.name + '?' :
+      late ? 'It is less than ' + $('classes').dataset.cutoff + ' hours before class, so your credit will NOT come back. Cancel anyway?' :
+      'Cancel ' + b.name + ' on ' + when(b.start_at) + '? Your credit comes back.';
+    if (!confirm(q)) return;
+    btn.disabled = true;
+    OS_APP.api({ action: 'cancelBooking', token: token, booking_id: b.booking_id }).then(function (r) {
+      if (r.ok) { OS_APP.show(msg, r.message, 'ok'); $('classes').dataset.cutoff = r.account.cancel_cutoff_hours; renderAccount(r.account); }
+      else { btn.disabled = false; OS_APP.show(msg, r.message || 'Something went wrong. Please try again.'); }
+    }).catch(function () { btn.disabled = false; OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+  }
+  OS_APP.api({ action: 'myBookings', token: token }).then(function (r) {
+    if (r.ok) { $('classes').dataset.cutoff = r.account.cancel_cutoff_hours; renderAccount(r.account); }
+  }).catch(function () {});
 })();
 </script>
 </body></html>

@@ -20,12 +20,20 @@
 .spots { flex:none; font-size:13px; padding:4px 8px; border-radius:999px; background:#1c2a1e; color:#d6f5da; white-space:nowrap; }
 .spots.low { background:#3a2e16; color:#ffe3b3; } .spots.full { background:#3a1b16; color:#ffd2c9; }
 .empty { color:var(--silver); text-align:center; margin:32px 0; }
+.right { flex:none; display:flex; flex-direction:column; align-items:flex-end; gap:8px; }
+.act { padding:8px 14px; border-radius:8px; border:0; font-weight:700; font-size:14px; cursor:pointer; background:var(--gold); color:var(--black); }
+.act.ghost { background:transparent; color:var(--ivory); border:1px solid #555; }
+.act:disabled { opacity:.6; cursor:wait; }
+.tag { font-size:13px; color:var(--gold); font-weight:700; }
+.bar { display:flex; justify-content:space-between; align-items:center; background:var(--charcoal); border:1px solid #3a3a3a; border-radius:10px; padding:10px 14px; margin:12px 0; font-size:15px; }
+.bar a { color:var(--gold); }
 </style>
 </head><body><main>
 <a href="index.html"><img class="logo" src="assets/logo-320.png" alt="ONE SOUTH"></a>
 <p class="tagline">Fitness. Culture. Celebration.</p>
 <h1>Class schedule</h1>
-<p class="lead">The next two weeks. Booking online is coming soon; for now, come by and check in at the desk.</p>
+<p class="lead" id="lead">The next two weeks.</p>
+<div id="bar" class="bar" style="display:none"><span id="credits"></span><a href="pass.html">My pass</a></div>
 <div id="msg" class="msg" role="status"></div>
 <div id="list"><p class="empty">Loading classes…</p></div>
 <p class="foot">ONE SOUTH · 1 South Morton Avenue, Morton, PA 19070</p>
@@ -39,13 +47,38 @@
   function dayLabel(d) { return d.toLocaleDateString('en-US', { timeZone: TZ, weekday: 'long', month: 'long', day: 'numeric' }); }
   function timeLabel(d) { return d.toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }); }
 
-  OS_APP.api({ action: 'schedule' }).then(function (r) {
-    if (!r.ok) throw new Error(r.message || 'error');
-    if (r.timezone) TZ = r.timezone;
+  var token = OS_APP.getToken();
+  var mine = {};          // session_id -> my booking
+  var lead = document.getElementById('lead');
+  if (!token) lead.textContent = 'The next two weeks. To book online, open your pass first (Get my pass on the home page).';
+
+  function setAccount(a) {
+    mine = {};
+    (a.bookings || []).forEach(function (b) { mine[b.session_id] = b; });
+    var t = a.membership ? 'Membership active' : (a.credits + (a.credits === 1 ? ' class credit' : ' class credits'));
+    document.getElementById('credits').textContent = t;
+    document.getElementById('bar').style.display = 'flex';
+  }
+
+  function act(action, c, btn) {
+    OS_APP.hide(msg);
+    btn.disabled = true;
+    OS_APP.api({ action: action, token: token, session_id: c.session_id }).then(function (r) {
+      if (r.ok) { OS_APP.show(msg, r.message, 'ok'); if (r.account) setAccount(r.account); return load(); }
+      btn.disabled = false;
+      var text = r.message || 'Something went wrong. Please try again.';
+      if (r.error === 'NO_CREDIT') text += ' Buying classes online is coming soon; for now ask at the desk.';
+      OS_APP.show(msg, text);
+      if (r.error === 'FULL') load();
+    }).catch(function () { btn.disabled = false; OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function render(classes) {
     list.textContent = '';
-    if (!r.classes.length) { list.appendChild(el('p', 'empty', 'No classes are scheduled yet. Check back soon.')); return; }
+    if (!classes.length) { list.appendChild(el('p', 'empty', 'No classes are scheduled yet. Check back soon.')); return; }
     var lastDay = '';
-    r.classes.forEach(function (c) {
+    classes.forEach(function (c) {
       var start = new Date(c.start_at), end = new Date(c.end_at);
       var day = dayLabel(start);
       if (day !== lastDay) { list.appendChild(el('div', 'day', day)); lastDay = day; }
@@ -56,15 +89,41 @@
       w.appendChild(el('b', null, c.name));
       if (c.instructor) w.appendChild(el('span', null, 'with ' + c.instructor));
       var left = Number(c.spots_left);
-      var s = el('div', 'spots' + (left === 0 ? ' full' : left <= 3 ? ' low' : ''),
-        left === 0 ? 'Full' : left + (left === 1 ? ' spot' : ' spots') + ' left');
-      row.appendChild(t); row.appendChild(w); row.appendChild(s);
+      var right = el('div', 'right');
+      right.appendChild(el('div', 'spots' + (left === 0 ? ' full' : left <= 3 ? ' low' : ''),
+        left === 0 ? 'Full' : left + (left === 1 ? ' spot' : ' spots') + ' left'));
+      var b = mine[c.session_id];
+      if (token && start > new Date()) {
+        if (b && b.status === 'Booked') right.appendChild(el('span', 'tag', 'Booked \u2713'));
+        else if (b && b.status === 'Waitlisted') right.appendChild(el('span', 'tag', 'On waitlist'));
+        else {
+          var btn = el('button', 'act' + (left === 0 ? ' ghost' : ''), left === 0 ? 'Join waitlist' : 'Book');
+          btn.type = 'button';
+          btn.addEventListener('click', function () { act(left === 0 ? 'joinWaitlist' : 'book', c, btn); });
+          right.appendChild(btn);
+        }
+      }
+      row.appendChild(t); row.appendChild(w); row.appendChild(right);
       list.appendChild(row);
     });
-  }).catch(function () {
-    list.textContent = '';
-    OS_APP.show(msg, OS_APP.NETWORK_MSG);
-  });
+  }
+
+  function load() {
+    var calls = [OS_APP.api({ action: 'schedule' })];
+    if (token) calls.push(OS_APP.api({ action: 'myBookings', token: token }).catch(function () { return {}; }));
+    return Promise.all(calls).then(function (rs) {
+      var r = rs[0];
+      if (!r.ok) throw new Error(r.message || 'error');
+      if (r.timezone) TZ = r.timezone;
+      if (rs[1] && rs[1].ok) setAccount(rs[1].account);
+      else if (rs[1] && (rs[1].error === 'BAD_LINK' || rs[1].error === 'ON_HOLD')) { token = null; lead.textContent = 'The next two weeks.'; }
+      render(r.classes);
+    }).catch(function () {
+      list.textContent = '';
+      OS_APP.show(msg, OS_APP.NETWORK_MSG);
+    });
+  }
+  load();
 })();
 </script>
 </body></html>
