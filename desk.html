@@ -35,6 +35,17 @@ select { width:100%; padding:13px 12px; font-size:17px; color:var(--ivory); back
 .hit { display:flex; justify-content:space-between; align-items:center; background:var(--charcoal); border:1px solid #444; border-radius:10px; padding:12px 14px; margin:8px 0; }
 .hit button { padding:10px 14px; border-radius:8px; border:0; background:var(--gold); color:var(--black); font-weight:800; font-size:15px; }
 .hidden { display:none; }
+.tabs button { padding:11px 6px; font-size:15px; }
+.ros { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 0; border-top:1px solid #333; }
+.ros .st { font-size:13px; font-weight:800; padding:3px 8px; border-radius:999px; background:#444; color:var(--ivory); white-space:nowrap; }
+.ros .st.Attended { background:#1f7a3a; } .ros .st.Booked { background:var(--gold); color:var(--black); } .ros .st.No-show { background:#a3271b; }
+.ros button { padding:8px 12px; border-radius:8px; border:0; background:var(--gold); color:var(--black); font-weight:800; font-size:14px; }
+.pay { position:fixed; inset:0; display:none; overflow:auto; background:var(--black); z-index:11; padding:22px; }
+.pay.show { display:block; } .pay .inner { max-width:480px; margin:0 auto; }
+.opt { display:flex; justify-content:space-between; align-items:center; width:100%; padding:14px; margin:8px 0; border-radius:10px; border:2px solid #444; background:var(--charcoal); color:var(--ivory); font-size:17px; font-weight:700; cursor:pointer; }
+.opt.on { border-color:var(--gold); }
+#qrBox { background:#fff; padding:14px; border-radius:12px; width:260px; margin:12px auto; } #qrBox img, #qrBox svg { width:100%; height:auto; display:block; }
+.cashrow { display:flex; justify-content:space-between; gap:10px; padding:8px 0; border-top:1px solid #333; font-size:15px; }
 </style>
 </head><body><main>
 <div class="top"><img src="assets/logo-320.png" alt="ONE SOUTH"><div class="who" id="who"></div></div>
@@ -65,12 +76,15 @@ select { width:100%; padding:13px 12px; font-size:17px; color:var(--ivory); back
   <p class="small">For a class that isn't on today's list yet. You'll be recorded as its instructor.</p>
   <select id="classType"></select>
   <button class="btn btn-ghost" id="startNow" type="button">Start class now</button>
+  <h2>Cash</h2>
+  <button class="btn btn-ghost" id="cashBtn" type="button">Today's cash report</button>
+  <div id="cashReport"></div>
 </section>
 
 <!-- 3. Check people in -->
 <section id="desk" class="hidden">
   <div class="bar"><div><b id="sessName"></b><br><span class="small" id="sessTime"></span></div><div class="count" id="count"></div></div>
-  <div class="tabs"><button id="tabScan" class="on">Scan QR</button><button id="tabName">Find by name</button></div>
+  <div class="tabs"><button id="tabScan" class="on">Scan QR</button><button id="tabName">Find by name</button><button id="tabList">Class list</button></div>
   <div id="scanPane">
     <div id="viewer"><video id="video" playsinline muted></video><div class="frame"></div></div>
     <p class="small" id="camNote">Starting camera…</p>
@@ -80,13 +94,32 @@ select { width:100%; padding:13px 12px; font-size:17px; color:var(--ivory); back
     <button class="btn btn-ghost" type="submit">Search</button></form>
     <div id="hits"></div>
   </div>
+  <div id="listPane" class="hidden">
+    <p class="small" id="rosterSum"></p>
+    <div id="roster"></div>
+  </div>
   <button class="btn btn-ghost" id="changeClass" type="button">Change class</button>
 </section>
 </main>
 
+<div class="pay" id="pay"><div class="inner">
+  <h1 style="margin-top:0">Walk-in: take payment</h1>
+  <p><b id="payName"></b><br><span class="small">No booking and no class credit. Pick what they pay for, then how.</span></p>
+  <div id="payOpts"></div>
+  <button class="btn btn-gold" id="payCard" type="button">Card: they pay on their phone</button>
+  <button class="btn btn-ghost" id="payCash" type="button">Cash received</button>
+  <div id="cardWait" class="hidden" style="text-align:center">
+    <p>Ask them to scan this with their phone camera and pay. This screen checks them in when the payment goes through.</p>
+    <div id="qrBox"></div>
+    <p class="small" id="cardNote">Waiting for payment…</p>
+  </div>
+  <button class="btn btn-ghost" id="payCancel" type="button">Cancel</button>
+</div></div>
+
 <div class="res" id="res" role="alert"><h2 id="resTitle"></h2><div class="nm" id="resName"></div><p id="resMsg"></p><button class="btn" id="resNext">Next person</button></div>
 
 <script src="vendor/jsQR.js"></script>
+<script src="vendor/qrcode-generator.js"></script>
 <script src="assets/app.js"></script>
 <script>
 (function () {
@@ -155,6 +188,21 @@ select { width:100%; padding:13px 12px; font-size:17px; color:var(--ivory); back
       r.class_types.forEach(function (t) { var o = document.createElement('option'); o.value = t.class_type_id; o.textContent = t.name + ' (' + t.duration_minutes + ' min)'; $('classType').appendChild(o); });
     }).catch(function () { OS_APP.show(msg, OS_APP.NETWORK_MSG); });
   }
+  $('cashBtn').onclick = function () {
+    $('cashReport').textContent = 'Loading…';
+    call({ action: 'deskCashReport' }).then(function (r) {
+      $('cashReport').innerHTML = '';
+      if (!r.ok) return OS_APP.show(msg, r.message);
+      var h = document.createElement('p'); h.innerHTML = '<b></b>'; h.firstChild.textContent = 'Cash on ' + r.date + ': $' + r.total.toFixed(2) + ' (' + r.rows.length + ' payments)';
+      $('cashReport').appendChild(h);
+      r.rows.forEach(function (x) {
+        var d = document.createElement('div'); d.className = 'cashrow';
+        var a = document.createElement('span'); a.textContent = x.time + ' ' + x.customer + ' · ' + x.item + ' · taken by ' + x.taken_by;
+        var b = document.createElement('span'); b.textContent = '$' + x.amount.toFixed(2);
+        d.appendChild(a); d.appendChild(b); $('cashReport').appendChild(d);
+      });
+    }).catch(function () { OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+  };
   $('startNow').onclick = function () {
     if (!$('classType').value) return;
     OS_APP.busy($('startNow'), true, 'Starting…');
@@ -175,10 +223,41 @@ select { width:100%; padding:13px 12px; font-size:17px; color:var(--ivory); back
   $('changeClass').onclick = function () { stopCam(); localStorage.removeItem(SKEY); session = null; loadToday(); };
   function tab(which) {
     $('tabScan').classList.toggle('on', which === 'scan'); $('tabName').classList.toggle('on', which === 'name');
+    $('tabList').classList.toggle('on', which === 'list');
     $('scanPane').classList.toggle('hidden', which !== 'scan'); $('namePane').classList.toggle('hidden', which !== 'name');
+    $('listPane').classList.toggle('hidden', which !== 'list');
     if (which === 'scan') startCam(); else stopCam();
+    if (which === 'list') loadRoster();
   }
   $('tabScan').onclick = function () { tab('scan'); }; $('tabName').onclick = function () { tab('name'); $('q').focus(); };
+  $('tabList').onclick = function () { tab('list'); };
+
+  // class list
+  var LABEL = { Booked: 'Booked', Attended: 'In', Waitlisted: 'Waitlist', 'No-show': 'No-show', 'Late cancel': 'Late cancel' };
+  function loadRoster() {
+    $('roster').textContent = 'Loading…'; $('rosterSum').textContent = '';
+    call({ action: 'deskRoster', session_id: session.session_id }).then(function (r) {
+      $('roster').innerHTML = '';
+      if (!r.ok) return OS_APP.show(msg, r.message);
+      $('rosterSum').textContent = r.booked + ' of ' + r.capacity + ' booked · ' + r.checked_in + ' checked in · ' + r.waitlisted + ' on the waitlist';
+      if (!r.roster.length) { $('roster').innerHTML = '<p class="small">No bookings yet.</p>'; return; }
+      r.roster.forEach(function (p) {
+        var d = document.createElement('div'); d.className = 'ros';
+        var t = document.createElement('div'); t.textContent = p.name;
+        var sm = document.createElement('div'); sm.className = 'small';
+        sm.textContent = (p.member ? 'Member' : 'Credit') + (p.source === 'Desk' ? ' · walk-in' : '') +
+          (p.status === 'Waitlisted' ? ' · #' + p.waitlist_position : '');
+        t.appendChild(sm); d.appendChild(t);
+        var st = document.createElement('span'); st.className = 'st ' + p.status; st.textContent = LABEL[p.status] || p.status;
+        d.appendChild(st);
+        if (p.status === 'Booked' || p.status === 'Waitlisted') {
+          var b = document.createElement('button'); b.textContent = 'Check in';
+          b.onclick = function () { checkIn({ customer_id: p.customer_id }); }; d.appendChild(b);
+        }
+        $('roster').appendChild(d);
+      });
+    }).catch(function () { OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+  }
 
   var REASONS = { NO_WAIVER: 'No signed waiver.', WAIVER_EXPIRED: 'Waiver expired.', WAIVER_REVOKED: 'Waiver no longer valid.',
     RESIGN_REQUIRED: 'Waiver was updated, needs to sign again.', NOW_ADULT: 'Turned 18, needs to sign their own waiver.',
@@ -189,18 +268,79 @@ select { width:100%; padding:13px 12px; font-size:17px; color:var(--ivory); back
     data.action = 'checkIn'; data.session_id = session.session_id;
     return call(data).then(function (r) {
       if (!r.ok) { OS_APP.show(msg, r.message || 'Something went wrong.'); resume(); return; }
+      if (r.result === 'NEEDS_PAYMENT') { openPay(r); return; }
+      showResult(r);
+    }).catch(function () { OS_APP.show(msg, OS_APP.NETWORK_MSG); resume(); });
+  }
+  function showResult(r) {
       var name = r.customer ? r.customer.first_name + ' ' + r.customer.last_name : '';
       if (r.count !== undefined) setCount(r.count, r.capacity);
       var kind = r.result === 'ADMITTED' ? 'ok' : r.result === 'ALREADY_IN' ? 'info' : 'bad';
       $('resTitle').textContent = r.result === 'ADMITTED' ? 'ADMITTED' : r.result === 'ALREADY_IN' ? 'ALREADY IN' : 'NOT ADMITTED';
       $('resName').textContent = name + (r.customer && r.customer.is_minor ? ' (under 18)' : '');
-      var why = r.result === 'BLOCKED' ? (r.message || REASONS[r.reason] || '') : (r.message || '');
+      var why = (r.paid ? r.paid + ' ' : '') + (r.result === 'BLOCKED' ? (r.message || REASONS[r.reason] || '') : (r.message || ''));
       $('resMsg').textContent = why.trim();
       $('res').className = 'res show ' + kind; tone(kind === 'ok');
       if (kind === 'ok') setTimeout(function () { if ($('res').classList.contains('show')) next(); }, 2500);
-    }).catch(function () { OS_APP.show(msg, OS_APP.NETWORK_MSG); resume(); });
   }
-  function next() { $('res').className = 'res'; resume(); }
+  function next() { $('res').className = 'res'; if (!$('listPane').classList.contains('hidden')) loadRoster(); resume(); }
+
+  // walk-in payment
+  var payFor = null, payProduct = null, pollTimer = null, pollUntil = 0;
+  function money(n) { return '$' + (Math.round(n * 100) % 100 ? n.toFixed(2) : String(Math.round(n))); }
+  function openPay(r) {
+    payFor = r; payProduct = r.products[0] || null;
+    $('payName').textContent = r.customer.first_name + ' ' + r.customer.last_name;
+    $('payOpts').innerHTML = '';
+    r.products.forEach(function (p) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'opt' + (p === payProduct ? ' on' : '');
+      var a = document.createElement('span'); a.textContent = p.name; var m = document.createElement('span'); m.textContent = money(p.price);
+      b.appendChild(a); b.appendChild(m);
+      b.onclick = function () { payProduct = p; Array.prototype.forEach.call($('payOpts').children, function (x) { x.classList.remove('on'); }); b.classList.add('on'); };
+      $('payOpts').appendChild(b);
+    });
+    ['payCard', 'payCash'].forEach(function (id) { $(id).classList.remove('hidden'); $(id).disabled = !payProduct; });
+    $('cardWait').classList.add('hidden'); $('payOpts').classList.remove('hidden');
+    $('pay').className = 'pay show';
+  }
+  function closePay() { clearTimeout(pollTimer); pollTimer = null; $('pay').className = 'pay'; payFor = null; }
+  $('payCancel').onclick = function () { closePay(); resume(); };
+  $('payCash').onclick = function () {
+    if (!payProduct || !confirm('Took ' + money(payProduct.price) + ' cash from ' + $('payName').textContent + ' for ' + payProduct.name + '?')) return;
+    OS_APP.busy($('payCash'), true, 'Recording…');
+    call({ action: 'deskCash', session_id: session.session_id, customer_id: payFor.customer_id, product_id: payProduct.product_id }).then(function (r) {
+      OS_APP.busy($('payCash'), false, 'Cash received');
+      if (!r.ok) return OS_APP.show(msg, r.message || 'Something went wrong.');
+      closePay(); if (r.count !== undefined) setCount(r.count, r.capacity); showResult(r);
+    }).catch(function () { OS_APP.busy($('payCash'), false, 'Cash received'); OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+  };
+  $('payCard').onclick = function () {
+    if (!payProduct) return;
+    OS_APP.busy($('payCard'), true, 'Opening…');
+    call({ action: 'deskCardQr', session_id: session.session_id, customer_id: payFor.customer_id, product_id: payProduct.product_id }).then(function (r) {
+      OS_APP.busy($('payCard'), false, 'Card: they pay on their phone');
+      if (!r.ok) return OS_APP.show(msg, r.message || 'Something went wrong.');
+      var q = qrcode(0, 'M'); q.addData(r.url); q.make();
+      $('qrBox').innerHTML = q.createSvgTag({ cellSize: 4, margin: 2 });
+      $('payOpts').classList.add('hidden'); $('payCard').classList.add('hidden'); $('payCash').classList.add('hidden');
+      $('cardWait').classList.remove('hidden'); $('cardNote').textContent = 'Waiting for ' + money(r.amount) + '…';
+      pollUntil = Date.now() + 15 * 60000; poll(r.checkout_id);
+    }).catch(function () { OS_APP.busy($('payCard'), false, 'Card: they pay on their phone'); OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+  };
+  function poll(id) {
+    pollTimer = setTimeout(function () {
+      if (!payFor) return;
+      call({ action: 'deskCardStatus', checkout_id: id }).then(function (r) {
+        if (!payFor) return;
+        if (r.ok && r.result === 'WAITING') {
+          if (Date.now() < pollUntil) return poll(id);
+          $('cardNote').textContent = 'Still not paid. If they paid, it shows up within 15 minutes; check them in again then.'; return;
+        }
+        if (!r.ok || r.result === 'EXPIRED') { $('cardNote').textContent = (r.message || 'Something went wrong.'); return; }
+        closePay(); if (r.count !== undefined) setCount(r.count, r.capacity); showResult(r);
+      }).catch(function () { if (payFor) poll(id); });
+    }, 4000);
+  }
   $('resNext').onclick = next;
 
   // name search
