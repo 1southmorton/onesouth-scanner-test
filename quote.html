@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0D0D0D">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<link rel="icon" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="stylesheet" href="assets/app.css">
+<title>Your quote · ONE SOUTH</title>
+<style>
+.q table { width:100%; border-collapse:collapse; font-size:15px; }
+.q td { padding:7px 0; border-bottom:1px solid #2a2a2a; } .q td:last-child { text-align:right; white-space:nowrap; padding-left:10px; }
+.q .tot td { font-weight:700; color:var(--gold); border-bottom:0; font-size:17px; }
+.q h2 { color:var(--gold); font-size:18px; margin:0 0 6px; }
+.q .when { font-size:16px; margin:0 0 4px; } .q .sub { color:var(--silver); font-size:14px; margin:0 0 12px; }
+.note { white-space:pre-wrap; font-size:15px; color:var(--ivory); border-left:3px solid var(--gold); padding:4px 12px; margin:14px 0; }
+.badge { display:inline-block; font-size:13px; font-weight:700; padding:4px 10px; border-radius:999px; margin-bottom:10px; }
+.badge.ok { background:#1c2a1e; color:#d6f5da; } .badge.warn { background:#3a2e16; color:#ffe3b3; } .badge.bad { background:#3a1b16; color:#ffd2c9; }
+textarea { width:100%; padding:12px; font-size:16px; color:var(--ivory); background:var(--charcoal); border:1px solid #444; border-radius:8px; font-family:inherit; min-height:70px; }
+</style>
+</head><body><main>
+<a href="index.html"><img class="logo" src="assets/logo-320.png" alt="ONE SOUTH"></a>
+<p class="tagline">Fitness. Culture. Celebration.</p>
+<h1>Your quote</h1>
+<div id="msg" class="msg" role="status"></div>
+<div id="out"><p class="small">Loading your quote…</p></div>
+<p class="foot">ONE SOUTH · 1 South Morton Avenue, Morton, PA 19070</p>
+</main>
+<script src="assets/app.js"></script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var msg = $('msg'), out = $('out');
+  var m = /[#&]q=([A-Za-z0-9_-]{40,60})/.exec(location.hash);
+  var token = m ? m[1] : null;
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function money(n) { return '$' + Number(n).toFixed(2).replace(/\.00$/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function dateText(iso) { return new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }); }
+
+  if (!token) { out.innerHTML = ''; OS_APP.show(msg, 'This quote link is not complete. Please open the link from your email again.'); return; }
+
+  function render(q) {
+    out.innerHTML = '';
+    var c = el('div', 'card q');
+    var badge = { Quoted: ['ok', 'Held for you until ' + q.expires_text], Expired: ['bad', 'This quote has expired'],
+      Declined: ['bad', 'You declined this quote'] }[q.status] || ['warn', q.status];
+    c.appendChild(el('span', 'badge ' + badge[0], badge[1]));
+    c.appendChild(el('h2', '', q.event_type + (q.contact_name ? ' for ' + q.contact_name : '')));
+    c.appendChild(el('p', 'when', q.when));
+    c.appendChild(el('p', 'sub', q.guests + ' guests · ' + q.space));
+    var tb = el('table');
+    q.lines.forEach(function (l) { var tr = el('tr'); tr.appendChild(el('td', '', l.description)); tr.appendChild(el('td', '', money(l.amount))); tb.appendChild(tr); });
+    var tr = el('tr', 'tot'); tr.appendChild(el('td', '', 'Total')); tr.appendChild(el('td', '', money(q.total))); tb.appendChild(tr);
+    c.appendChild(tb);
+    if (q.message) c.appendChild(el('div', 'note', q.message));
+    out.appendChild(c);
+
+    var how = el('div', 'card');
+    how.appendChild(el('b', '', 'How booking works'));
+    var ul = el('ul', 'tips');
+    [q.deposit_percent + '% deposit today: ' + money(q.deposit) + ' (non-refundable). You sign the rental agreement online first.',
+     'Balance of ' + money(q.balance) + ' is charged automatically on ' + dateText(q.balance_due_on) + '.',
+     'The day before your event we place a ' + money(q.damage_hold) + ' hold on your card. It is released after the event if all is well.']
+      .forEach(function (t) { ul.appendChild(el('li', '', t)); });
+    how.appendChild(ul);
+    out.appendChild(how);
+
+    if (q.status === 'Quoted') {
+      var b = el('button', 'btn btn-gold', 'Accept and book'); b.disabled = true;
+      out.appendChild(b);
+      out.appendChild(el('p', 'small', 'Online signing and the deposit are being switched on. For now, reply to the quote email or call us to book.'));
+      var d = el('button', 'btn btn-ghost', 'No thanks, release the date');
+      d.addEventListener('click', function () { showDecline(); });
+      out.appendChild(d);
+    } else if (q.status === 'Expired') {
+      out.appendChild(el('p', 'small', 'The date is no longer held. If you would still like it, send a new request and we will check it for you.'));
+      var a = el('a', 'btn btn-ghost', 'Send a new request'); a.href = 'book.html'; out.appendChild(a);
+    }
+  }
+
+  function showDecline() {
+    var box = el('div', 'card');
+    box.appendChild(el('label', '', 'Anything we could do better? (optional)'));
+    var t = el('textarea'); t.maxLength = 300; box.appendChild(t);
+    var go = el('button', 'btn btn-ghost', 'Release the date');
+    go.addEventListener('click', function () {
+      OS_APP.busy(go, true, 'Releasing…');
+      OS_APP.api({ action: 'rentalQuoteDecline', token: token, reason: t.value }).then(function (r) {
+        if (!r.ok) { OS_APP.show(msg, r.message || 'Something went wrong.'); OS_APP.busy(go, false, 'Release the date'); return; }
+        render(r.quote); OS_APP.show(msg, 'Thanks for letting us know. The date has been released.', 'ok'); window.scrollTo(0, 0);
+      }).catch(function () { OS_APP.show(msg, OS_APP.NETWORK_MSG); OS_APP.busy(go, false, 'Release the date'); });
+    });
+    box.appendChild(go);
+    out.appendChild(box);
+    box.scrollIntoView({ behavior: 'smooth' });
+  }
+
+  OS_APP.api({ action: 'rentalQuoteView', token: token }).then(function (r) {
+    if (!r.ok) { out.innerHTML = ''; OS_APP.show(msg, r.message || 'Could not open this quote.'); return; }
+    render(r.quote);
+  }).catch(function () { out.innerHTML = ''; OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+})();
+</script>
+</body></html>
