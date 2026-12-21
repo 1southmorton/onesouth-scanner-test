@@ -100,7 +100,8 @@ textarea { width:100%; padding:12px; font-size:16px; color:var(--ivory); backgro
     var items;
     if (q.booked) {
       how.appendChild(el('b', '', 'Your booking'));
-      items = [q.status === 'Paid in full' ? 'Paid in full. Thank you!' :
+      items = [q.status === 'Paid in full' ? 'Paid in full. Thank you!' : q.balance_due_now ?
+          'Deposit paid. The balance of ' + money(q.balance) + ' is due now. Please pay it below.' :
           'Deposit paid' + (q.deposit_paid_at ? ' on ' + dateText(q.deposit_paid_at) : '') + '. The balance of ' + money(q.balance) +
           (q.balance_due_on ? ' is charged automatically on ' + dateText(q.balance_due_on) : ' is charged automatically before your event') + '.',
         'The day before your event we place a ' + money(q.damage_hold) + ' hold on your card. It is released after the event if all is well.',
@@ -117,6 +118,11 @@ textarea { width:100%; padding:12px; font-size:16px; color:var(--ivory); backgro
     how.appendChild(ul);
     out.appendChild(how);
 
+    if (q.booked && q.balance_due_now) {
+      var pb = el('button', 'btn btn-gold', 'Pay the balance: ' + money(q.balance));
+      pb.addEventListener('click', function () { payBalance(pb, 'Pay the balance: ' + money(q.balance)); });
+      out.appendChild(pb);
+    }
     if (q.status === 'Quoted') {
       var label = q.signed ? 'Pay ' + money(q.pay_now) + ' and book' : 'Accept and book';
       var b = el('button', 'btn btn-gold', label);
@@ -213,6 +219,15 @@ textarea { width:100%; padding:12px; font-size:16px; color:var(--ivory); backgro
       if (!r.ok) { OS_APP.busy(btn, false, label); fail(r); if (r.error === 'WAIVER_CHANGED' || r.error === 'EXPIRED' || r.error === 'NOT_OPEN') load(); return; }
       if (r.url) { OS_APP.busy(btn, true, 'Opening Stripe…'); location.href = r.url; return; }
       if (r.quote) { render(r.quote); OS_APP.show(msg, 'Payment received. You\'re booked!', 'ok'); window.scrollTo(0, 0); }
+    }).catch(function () { OS_APP.busy(btn, false, label); OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+  }
+
+  function payBalance(btn, label) {
+    OS_APP.hide(msg); OS_APP.busy(btn, true, 'Opening payment…');
+    OS_APP.api({ action: 'rentalPayBalance', token: token }).then(function (r) {
+      if (!r.ok) { OS_APP.busy(btn, false, label); fail(r); return; }
+      if (r.url) { location.href = r.url; return; }
+      if (r.quote) { render(r.quote); OS_APP.show(msg, 'Balance received. Thank you!', 'ok'); window.scrollTo(0, 0); }
     }).catch(function () { OS_APP.busy(btn, false, label); OS_APP.show(msg, OS_APP.NETWORK_MSG); });
   }
 
