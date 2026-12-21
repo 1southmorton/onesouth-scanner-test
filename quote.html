@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="assets/app.css">
 <title>Your quote · ONE SOUTH</title>
 <style>
-.q table { width:100%; border-collapse:collapse; font-size:15px; }
+.q table, .sched { width:100%; border-collapse:collapse; font-size:15px; }
 .q td { padding:7px 0; border-bottom:1px solid #2a2a2a; } .q td:last-child { text-align:right; white-space:nowrap; padding-left:10px; }
 .q .tot td { font-weight:700; color:var(--gold); border-bottom:0; font-size:17px; }
 .q h2 { color:var(--gold); font-size:18px; margin:0 0 6px; }
@@ -19,33 +19,72 @@
 .badge { display:inline-block; font-size:13px; font-weight:700; padding:4px 10px; border-radius:999px; margin-bottom:10px; }
 .badge.ok { background:#1c2a1e; color:#d6f5da; } .badge.warn { background:#3a2e16; color:#ffe3b3; } .badge.bad { background:#3a1b16; color:#ffd2c9; }
 textarea { width:100%; padding:12px; font-size:16px; color:var(--ivory); background:var(--charcoal); border:1px solid #444; border-radius:8px; font-family:inherit; min-height:70px; }
+.sched td { padding:6px 0; border-bottom:1px solid #2a2a2a; vertical-align:top; font-size:14px; } .sched td:first-child { color:var(--silver); padding-right:10px; width:40%; }
+.waiver { background:var(--ivory); color:#111; border-radius:12px; padding:16px 18px; max-height:55vh; overflow-y:auto; font-size:15px; line-height:1.5; -webkit-overflow-scrolling:touch; }
+.waiver h1 { font-size:19px; color:#111; } .waiver h2, .waiver h3 { font-size:16px; color:#111; margin:16px 0 6px; } .waiver p { margin:0 0 10px; }
+.padwrap { position:relative; background:#fff; border-radius:10px; margin-top:6px; }
+#pad { display:block; width:100%; height:170px; touch-action:none; border-radius:10px; }
+.padline { position:absolute; left:16px; right:16px; bottom:38px; border-bottom:1px solid #bbb; pointer-events:none; }
+.padhint { position:absolute; left:18px; bottom:14px; color:#888; font-size:13px; pointer-events:none; }
+.clear { position:absolute; right:10px; top:8px; background:#eee; color:#333; border:0; border-radius:6px; padding:6px 10px; font-size:14px; }
+.scrollnote { font-size:13px; color:var(--silver); margin:8px 0 0; }
 </style>
 </head><body><main>
 <a href="index.html"><img class="logo" src="assets/logo-320.png" alt="ONE SOUTH"></a>
 <p class="tagline">Fitness. Culture. Celebration.</p>
-<h1>Your quote</h1>
+<h1 id="title">Your quote</h1>
 <div id="msg" class="msg" role="status"></div>
 <div id="out"><p class="small">Loading your quote…</p></div>
+
+<form id="sign" style="display:none" novalidate>
+  <h2>Rental agreement</h2>
+  <p class="lead">Check your rental details, read the agreement to the end, then sign below.</p>
+  <table class="sched" id="sched"></table>
+  <div id="agreement" class="waiver" tabindex="0" aria-label="Rental agreement text" style="margin-top:14px"></div>
+  <p id="scrollNote" class="scrollnote">Scroll to the end of the agreement to continue.</p>
+  <label for="typed_name">Type your full name</label>
+  <input id="typed_name" type="text" autocomplete="name" maxlength="90" required>
+  <label>Sign with your finger</label>
+  <div class="padwrap">
+    <canvas id="pad" aria-label="Signature box"></canvas>
+    <div class="padline"></div><div class="padhint">Sign above the line</div>
+    <button type="button" class="clear" id="clear">Clear</button>
+  </div>
+  <label class="check"><input id="esign" type="checkbox"> I agree to sign this agreement electronically, and that my electronic signature counts the same as signing on paper.</label>
+  <label class="check"><input id="agree" type="checkbox"> I have read the rental agreement and the rental details above, and I agree to them.</label>
+  <label class="check"><input id="adult" type="checkbox"> I am 18 or older.</label>
+  <button id="go" class="btn btn-gold" type="submit">Sign and continue to payment</button>
+  <p class="small">Next you pay on Stripe's secure page. Your card is saved for the balance and the damage hold.</p>
+</form>
 <p class="foot">ONE SOUTH · 1 South Morton Avenue, Morton, PA 19070</p>
 </main>
 <script src="assets/app.js"></script>
 <script>
 (function () {
   var $ = function (id) { return document.getElementById(id); };
-  var msg = $('msg'), out = $('out');
+  var msg = $('msg'), out = $('out'), KEY = 'os.quoteToken';
   var m = /[#&]q=([A-Za-z0-9_-]{40,60})/.exec(location.hash);
   var token = m ? m[1] : null;
+  try { if (token) localStorage.setItem(KEY, token); else token = localStorage.getItem(KEY); } catch (e) {}
+  var params = new URLSearchParams(location.search);
+  var paidId = params.get('paid'), cancelled = params.get('pay') === 'cancelled';
+  if ((paidId || cancelled) && token) history.replaceState(null, '', location.pathname + '#q=' + token);
+  var current = null, versionId = null, readToEnd = false;
+
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function money(n) { return '$' + Number(n).toFixed(2).replace(/\.00$/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
   function dateText(iso) { return new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }); }
-
-  if (!token) { out.innerHTML = ''; OS_APP.show(msg, 'This quote link is not complete. Please open the link from your email again.'); return; }
+  function fail(r) { OS_APP.show(msg, (r && r.message) || 'Something went wrong. Please try again.'); }
 
   function render(q) {
+    current = q;
     out.innerHTML = '';
+    $('sign').style.display = 'none';
+    $('title').textContent = q.booked ? 'Your booking' : 'Your quote';
     var c = el('div', 'card q');
-    var badge = { Quoted: ['ok', 'Held for you until ' + q.expires_text], Expired: ['bad', 'This quote has expired'],
-      Declined: ['bad', 'You declined this quote'] }[q.status] || ['warn', q.status];
+    var badge = q.booked ? ['ok', q.status === 'Paid in full' ? 'Booked and paid in full' : 'Booked, deposit paid'] :
+      ({ Quoted: ['ok', 'Held for you until ' + q.expires_text], Expired: ['bad', 'This quote has expired'],
+         Declined: ['bad', 'You declined this quote'] }[q.status] || ['warn', q.status]);
     c.appendChild(el('span', 'badge ' + badge[0], badge[1]));
     c.appendChild(el('h2', '', q.event_type + (q.contact_name ? ' for ' + q.contact_name : '')));
     c.appendChild(el('p', 'when', q.when));
@@ -54,23 +93,36 @@ textarea { width:100%; padding:12px; font-size:16px; color:var(--ivory); backgro
     q.lines.forEach(function (l) { var tr = el('tr'); tr.appendChild(el('td', '', l.description)); tr.appendChild(el('td', '', money(l.amount))); tb.appendChild(tr); });
     var tr = el('tr', 'tot'); tr.appendChild(el('td', '', 'Total')); tr.appendChild(el('td', '', money(q.total))); tb.appendChild(tr);
     c.appendChild(tb);
-    if (q.message) c.appendChild(el('div', 'note', q.message));
+    if (q.message && !q.booked) c.appendChild(el('div', 'note', q.message));
     out.appendChild(c);
 
-    var how = el('div', 'card');
-    how.appendChild(el('b', '', 'How booking works'));
-    var ul = el('ul', 'tips');
-    [q.deposit_percent + '% deposit today: ' + money(q.deposit) + ' (non-refundable). You sign the rental agreement online first.',
-     'Balance of ' + money(q.balance) + ' is charged automatically on ' + dateText(q.balance_due_on) + '.',
-     'The day before your event we place a ' + money(q.damage_hold) + ' hold on your card. It is released after the event if all is well.']
-      .forEach(function (t) { ul.appendChild(el('li', '', t)); });
+    var how = el('div', 'card'), ul = el('ul', 'tips');
+    var items;
+    if (q.booked) {
+      how.appendChild(el('b', '', 'Your booking'));
+      items = [q.status === 'Paid in full' ? 'Paid in full. Thank you!' :
+          'Deposit paid' + (q.deposit_paid_at ? ' on ' + dateText(q.deposit_paid_at) : '') + '. The balance of ' + money(q.balance) +
+          (q.balance_due_on ? ' is charged automatically on ' + dateText(q.balance_due_on) : ' is charged automatically before your event') + '.',
+        'The day before your event we place a ' + money(q.damage_hold) + ' hold on your card. It is released after the event if all is well.',
+        'Your signed rental agreement was emailed to you. Questions? Reply to that email or call us.'];
+    } else {
+      how.appendChild(el('b', '', 'How booking works'));
+      items = q.pay_in_full ?
+        ['Your event is coming up soon, so the full ' + money(q.pay_now) + ' is due when you book (' + money(q.deposit) + ' of it is the non-refundable deposit). You sign the rental agreement online first.']
+        : [q.deposit_percent + '% deposit today: ' + money(q.deposit) + ' (non-refundable). You sign the rental agreement online first.',
+           'Balance of ' + money(q.balance) + ' is charged automatically on ' + dateText(q.balance_due_on) + '.'];
+      items.push('The day before your event we place a ' + money(q.damage_hold) + ' hold on your card. It is released after the event if all is well.');
+    }
+    items.forEach(function (t) { ul.appendChild(el('li', '', t)); });
     how.appendChild(ul);
     out.appendChild(how);
 
     if (q.status === 'Quoted') {
-      var b = el('button', 'btn btn-gold', 'Accept and book'); b.disabled = true;
+      var label = q.signed ? 'Pay ' + money(q.pay_now) + ' and book' : 'Accept and book';
+      var b = el('button', 'btn btn-gold', label);
+      b.addEventListener('click', function () { if (q.signed) pay(b, label); else openSign(b, label); });
       out.appendChild(b);
-      out.appendChild(el('p', 'small', 'Online signing and the deposit are being switched on. For now, reply to the quote email or call us to book.'));
+      if (q.signed) out.appendChild(el('p', 'small', 'You have already signed the rental agreement.'));
       var d = el('button', 'btn btn-ghost', 'No thanks, release the date');
       d.addEventListener('click', function () { showDecline(); });
       out.appendChild(d);
@@ -80,6 +132,91 @@ textarea { width:100%; padding:12px; font-size:16px; color:var(--ivory); backgro
     }
   }
 
+  /* ---- signing ---- */
+  function safeHtml(html) {
+    var doc = new DOMParser().parseFromString('<div>' + html + '</div>', 'text/html');
+    var box = document.createElement('div');
+    (function copy(from, to) {
+      Array.prototype.forEach.call(from.childNodes, function (n) {
+        if (n.nodeType === 3) { to.appendChild(document.createTextNode(n.nodeValue)); return; }
+        if (n.nodeType !== 1) return;
+        var tag = n.tagName.toLowerCase();
+        if (['h1','h2','h3','p','strong','b','br','em','ul','ol','li'].indexOf(tag) === -1) { copy(n, to); return; }
+        var e = document.createElement(tag); to.appendChild(e); copy(n, e);
+      });
+    })(doc.body.firstChild, box);
+    return box;
+  }
+
+  function openSign(btn, label) {
+    OS_APP.hide(msg); OS_APP.busy(btn, true, 'Loading the agreement…');
+    OS_APP.api({ action: 'rentalAgreementView', token: token }).then(function (r) {
+      OS_APP.busy(btn, false, label);
+      if (!r.ok) return fail(r);
+      versionId = r.version_id;
+      var s = $('sched'); s.innerHTML = '';
+      r.schedule.forEach(function (row) { var tr = el('tr'); tr.appendChild(el('td', '', row[0].trim())); tr.appendChild(el('td', '', row[1])); s.appendChild(tr); });
+      var a = $('agreement'); a.innerHTML = ''; a.appendChild(safeHtml(r.html)); a.scrollTop = 0;
+      readToEnd = false; $('scrollNote').style.display = '';
+      $('typed_name').placeholder = r.contact_name;
+      $('go').textContent = 'Sign and pay ' + money(current.pay_now);
+      $('sign').style.display = 'block';
+      sizePad(); checkScroll();
+      $('sign').scrollIntoView({ behavior: 'smooth' });
+    }).catch(function () { OS_APP.busy(btn, false, label); OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+  }
+  function checkScroll() {
+    var a = $('agreement');
+    if (a.scrollTop + a.clientHeight >= a.scrollHeight - 24) { readToEnd = true; $('scrollNote').style.display = 'none'; }
+  }
+  $('agreement').addEventListener('scroll', checkScroll);
+
+  var pad = $('pad'), ctx = pad.getContext('2d'), drawing = false, last = null, inked = 0;
+  function sizePad() {
+    var ratio = Math.max(window.devicePixelRatio || 1, 1), rect = pad.getBoundingClientRect();
+    pad.width = rect.width * ratio; pad.height = rect.height * ratio;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111';
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, rect.width, rect.height);
+    inked = 0;
+  }
+  function pos(e) { var r = pad.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  pad.addEventListener('pointerdown', function (e) { e.preventDefault(); pad.setPointerCapture(e.pointerId); drawing = true; last = pos(e); });
+  pad.addEventListener('pointermove', function (e) {
+    if (!drawing) return; e.preventDefault();
+    var p = pos(e); ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+    inked += Math.hypot(p.x - last.x, p.y - last.y); last = p;
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (t) { pad.addEventListener(t, function () { drawing = false; }); });
+  $('clear').addEventListener('click', sizePad);
+  window.addEventListener('resize', function () { if (!inked && $('sign').style.display === 'block') sizePad(); });
+
+  $('sign').addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (!readToEnd) return OS_APP.show(msg, 'Please scroll to the end of the agreement first.');
+    if (!$('typed_name').value.trim()) return OS_APP.show(msg, 'Please type your full name.');
+    if (inked < 60) return OS_APP.show(msg, 'Please sign in the white box.');
+    if (!$('esign').checked) return OS_APP.show(msg, 'Please agree to sign electronically.');
+    if (!$('agree').checked) return OS_APP.show(msg, 'Please confirm you have read and agree to the rental agreement.');
+    if (!$('adult').checked) return OS_APP.show(msg, 'The renter must be 18 or older.');
+    pay($('go'), $('go').textContent, { version_id: versionId, typed_name: $('typed_name').value.trim(),
+      signature_png: pad.toDataURL('image/png'), esign_consent: true, agree: true, adult: true,
+      device_info: navigator.userAgent.slice(0, 200) });
+  });
+
+  /* ---- paying ---- */
+  function pay(btn, label, signing) {
+    OS_APP.hide(msg); OS_APP.busy(btn, true, signing ? 'Signing…' : 'Opening payment…');
+    var body = { action: 'rentalAccept', token: token };
+    if (signing) Object.keys(signing).forEach(function (k) { body[k] = signing[k]; });
+    OS_APP.api(body).then(function (r) {
+      if (!r.ok) { OS_APP.busy(btn, false, label); fail(r); if (r.error === 'WAIVER_CHANGED' || r.error === 'EXPIRED' || r.error === 'NOT_OPEN') load(); return; }
+      if (r.url) { OS_APP.busy(btn, true, 'Opening Stripe…'); location.href = r.url; return; }
+      if (r.quote) { render(r.quote); OS_APP.show(msg, 'Payment received. You\'re booked!', 'ok'); window.scrollTo(0, 0); }
+    }).catch(function () { OS_APP.busy(btn, false, label); OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+  }
+
+  /* ---- declining ---- */
   function showDecline() {
     var box = el('div', 'card');
     box.appendChild(el('label', '', 'Anything we could do better? (optional)'));
@@ -88,7 +225,7 @@ textarea { width:100%; padding:12px; font-size:16px; color:var(--ivory); backgro
     go.addEventListener('click', function () {
       OS_APP.busy(go, true, 'Releasing…');
       OS_APP.api({ action: 'rentalQuoteDecline', token: token, reason: t.value }).then(function (r) {
-        if (!r.ok) { OS_APP.show(msg, r.message || 'Something went wrong.'); OS_APP.busy(go, false, 'Release the date'); return; }
+        if (!r.ok) { fail(r); OS_APP.busy(go, false, 'Release the date'); return; }
         render(r.quote); OS_APP.show(msg, 'Thanks for letting us know. The date has been released.', 'ok'); window.scrollTo(0, 0);
       }).catch(function () { OS_APP.show(msg, OS_APP.NETWORK_MSG); OS_APP.busy(go, false, 'Release the date'); });
     });
@@ -97,10 +234,30 @@ textarea { width:100%; padding:12px; font-size:16px; color:var(--ivory); backgro
     box.scrollIntoView({ behavior: 'smooth' });
   }
 
-  OS_APP.api({ action: 'rentalQuoteView', token: token }).then(function (r) {
-    if (!r.ok) { out.innerHTML = ''; OS_APP.show(msg, r.message || 'Could not open this quote.'); return; }
-    render(r.quote);
-  }).catch(function () { out.innerHTML = ''; OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+  function load() {
+    return OS_APP.api({ action: 'rentalQuoteView', token: token }).then(function (r) {
+      if (!r.ok) { out.innerHTML = ''; fail(r); return; }
+      render(r.quote);
+    }).catch(function () { out.innerHTML = ''; OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+  }
+
+  if (paidId) {
+    out.innerHTML = '<p class="small">Checking your payment…</p>';
+    var confirm = { action: 'rentalConfirm', checkout_id: paidId };
+    if (token) confirm.token = token;
+    OS_APP.api(confirm).then(function (r) {
+      if (!r.ok) { fail(r); if (token) load(); return; }
+      OS_APP.show(msg, r.message, r.status === 'PAID' || r.status === 'ALREADY' ? 'ok' : 'err');
+      if (r.quote) render(r.quote);
+      else if (token) load();
+      else out.innerHTML = '<p class="small">Open the quote link from your email to see your booking.</p>';
+    }).catch(function () { OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+    return;
+  }
+  if (!token) { out.innerHTML = ''; OS_APP.show(msg, 'This quote link is not complete. Please open the link from your email again.'); return; }
+  load().then(function () {
+    if (cancelled && current && current.status === 'Quoted') OS_APP.show(msg, 'Payment cancelled. Your date is still held until ' + current.expires_text + '.');
+  });
 })();
 </script>
 </body></html>
