@@ -45,6 +45,11 @@ select { width:100%; padding:13px 12px; font-size:17px; color:var(--ivory); back
 .opt { display:flex; justify-content:space-between; align-items:center; width:100%; padding:14px; margin:8px 0; border-radius:10px; border:2px solid #444; background:var(--charcoal); color:var(--ivory); font-size:17px; font-weight:700; cursor:pointer; }
 .opt.on { border-color:var(--gold); }
 #qrBox { background:#fff; padding:14px; border-radius:12px; width:260px; margin:12px auto; } #qrBox img, #qrBox svg { width:100%; height:auto; display:block; }
+.rent { background:var(--charcoal); border:1px solid #444; border-radius:10px; padding:12px 14px; margin:10px 0; }
+.rent b { color:var(--gold); } .rent .row { display:flex; gap:8px; margin-top:10px; }
+.rent .row button { flex:1; padding:11px; border-radius:8px; border:0; background:var(--gold); color:var(--black); font-weight:800; font-size:15px; }
+.rent .row button:disabled { background:#444; color:var(--silver); }
+.rent .warn { color:#ffb4a8; font-weight:700; }
 .cashrow { display:flex; justify-content:space-between; gap:10px; padding:8px 0; border-top:1px solid #333; font-size:15px; }
 </style>
 </head><body><main>
@@ -72,6 +77,11 @@ select { width:100%; padding:13px 12px; font-size:17px; color:var(--ivory); back
 <section id="pick" class="hidden">
   <h1>Today's classes</h1>
   <div id="sessions"></div>
+  <div id="rentalsBox" class="hidden">
+    <h2>Today's rentals</h2>
+    <p class="small">Tap Arrived when the renter gets here and Left when they're gone. Owners get an alert to check the space.</p>
+    <div id="rentals"></div>
+  </div>
   <h2>Start a class now</h2>
   <p class="small">For a class that isn't on today's list yet. You'll be recorded as its instructor.</p>
   <select id="classType"></select>
@@ -178,6 +188,7 @@ select { width:100%; padding:13px 12px; font-size:17px; color:var(--ivory); back
   // ---- 2. pick a class ----
   function loadToday() {
     show('pick'); $('sessions').textContent = 'Loading…';
+    loadRentals();
     call({ action: 'deskToday' }).then(function (r) {
       if (!r.ok) return OS_APP.show(msg, r.message);
       $('sessions').innerHTML = '';
@@ -191,6 +202,48 @@ select { width:100%; padding:13px 12px; font-size:17px; color:var(--ivory); back
       $('classType').innerHTML = '';
       r.class_types.forEach(function (t) { var o = document.createElement('option'); o.value = t.class_type_id; o.textContent = t.name + ' (' + t.duration_minutes + ' min)'; $('classType').appendChild(o); });
     }).catch(function () { OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+  }
+  function loadRentals() {
+    call({ action: 'deskRentals' }).then(function (r) {
+      if (!r.ok) return;
+      $('rentalsBox').classList.toggle('hidden', !r.rentals.length);
+      $('rentals').innerHTML = '';
+      r.rentals.forEach(function (x) { $('rentals').appendChild(rentalCard(x)); });
+    }).catch(function () {});
+  }
+  function rentalCard(x) {
+    var d = document.createElement('div'); d.className = 'rent';
+    var h = document.createElement('div'); h.innerHTML = '<b></b><br><span></span>';
+    h.firstChild.textContent = x.event_type + ' · ' + x.start + ' to ' + x.end;
+    h.lastChild.textContent = x.name + (x.phone ? ' · ' + x.phone : '') + ' · ' + x.guests + ' guests' + (x.alcohol ? ' · alcohol (licensed bartender)' : '') + (x.minors ? ' · kids' : '');
+    d.appendChild(h);
+    var info = document.createElement('p'); info.className = 'small';
+    var bits = ['Card hold: ' + x.hold];
+    if (x.arrived) bits.push('Arrived ' + x.arrived);
+    if (x.left) bits.push('Left ' + x.left + (x.overtime_minutes > 15 ? ' (' + x.overtime_minutes + ' min over)' : ''));
+    info.textContent = bits.join(' · '); d.appendChild(info);
+    if (x.balance_owed > 0 || x.hold === 'Failed') {
+      var w = document.createElement('p'); w.className = 'warn';
+      w.textContent = x.balance_owed > 0 ? 'Balance of $' + x.balance_owed.toFixed(2) + ' not paid. Call an owner before they start.' : 'No card hold. Ask an owner how to take a deposit.';
+      d.appendChild(w);
+    }
+    var row = document.createElement('div'); row.className = 'row';
+    [['arrived', 'Arrived'], ['left', 'Left']].forEach(function (p) {
+      var b = document.createElement('button'); b.type = 'button';
+      var done = p[0] === 'arrived' ? x.arrived : x.left;
+      b.textContent = done ? p[1] + ' ' + done : p[1];
+      b.disabled = !!done || (p[0] === 'left' && !x.arrived);
+      b.onclick = function () {
+        b.disabled = true;
+        call({ action: 'deskRentalMark', rental_id: x.rental_id, what: p[0] }).then(function (r) {
+          if (!r.ok) { b.disabled = false; return OS_APP.show(msg, r.message); }
+          d.parentNode.replaceChild(rentalCard(r.rental), d);
+        }).catch(function () { b.disabled = false; OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+      };
+      row.appendChild(b);
+    });
+    d.appendChild(row);
+    return d;
   }
   $('cashBtn').onclick = function () {
     $('cashReport').textContent = 'Loading…';
