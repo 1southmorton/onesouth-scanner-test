@@ -1,6 +1,6 @@
 /* Lets the pass open with no signal. Pages: network first, then the saved copy.
    It never stores API answers; the pass data is kept in localStorage by pass.html. */
-var CACHE = 'os-pass-v7';
+var CACHE = 'os-pass-v8';
 var FILES = ['pass.html', 'index.html', 'register.html', 'waiver.html', 'schedule.html', 'book.html', 'assets/app.css', 'assets/app.js', 'assets/logo-320.png',
   'assets/icon-192.png', 'assets/apple-touch-icon.png', 'vendor/qrcode-generator.js', 'manifest.webmanifest'];
 self.addEventListener('install', function (e) {
