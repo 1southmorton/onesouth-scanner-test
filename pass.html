@@ -156,7 +156,8 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
       w.appendChild(el('span', null, when(b.start_at) + (b.instructor ? ' with ' + b.instructor : '') +
         (b.class_status === 'Cancelled' ? ' (class cancelled)' : '')));
       row.appendChild(w);
-      if (new Date(b.start_at) > new Date() && b.class_status !== 'Cancelled') {
+      if (b.is_event && b.status === 'Booked') w.appendChild(el('span', null, 'Ticket: show your QR at the door'));
+      else if (new Date(b.start_at) > new Date() && b.class_status !== 'Cancelled') {
         var btn = el('button', null, b.status === 'Waitlisted' ? 'Leave' : 'Cancel'); btn.type = 'button';
         btn.addEventListener('click', function () { cancel(b, btn); });
         row.appendChild(btn);

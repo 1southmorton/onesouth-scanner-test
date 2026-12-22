@@ -24,6 +24,8 @@
 .act { padding:8px 14px; border-radius:8px; border:0; font-weight:700; font-size:14px; cursor:pointer; background:var(--gold); color:var(--black); }
 .act.ghost { background:transparent; color:var(--ivory); border:1px solid #555; }
 .act:disabled { opacity:.6; cursor:wait; }
+.badge { display:inline-block; font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--black); background:var(--gold); border-radius:4px; padding:2px 6px; margin-bottom:4px; }
+.cls .what p.desc { color:var(--silver); font-size:14px; margin:4px 0 0; }
 .tag { font-size:13px; color:var(--gold); font-weight:700; }
 .bar { display:flex; justify-content:space-between; align-items:center; background:var(--charcoal); border:1px solid #3a3a3a; border-radius:10px; padding:10px 14px; margin:12px 0; font-size:15px; }
 .bar a { color:var(--gold); }
@@ -91,6 +93,22 @@
     }).catch(function () { btn.disabled = false; OS_APP.show(msg, OS_APP.NETWORK_MSG); });
   }
 
+  // Events are paid for on Stripe (class credits and memberships don't cover them). One ticket per person.
+  function buyTicket(c, btn) {
+    OS_APP.hide(msg);
+    var cost = c.price > 0 ? ' for $' + Number(c.price).toFixed(2) : '';
+    if (!confirm('Get a ticket to ' + c.name + cost + '?\n\nOne ticket per person: everyone who comes needs their own ONE SOUTH pass and waiver. Tickets can\'t be cancelled online.')) return;
+    btn.disabled = true;
+    OS_APP.api({ action: 'buyTicket', token: token, session_id: c.session_id }).then(function (r) {
+      if (r.ok && r.url) { location.href = r.url; return; }
+      btn.disabled = false;
+      if (r.ok) { OS_APP.show(msg, r.message, 'ok'); if (r.account) setAccount(r.account); return load(); }
+      OS_APP.show(msg, r.message || 'Something went wrong. Please try again.');
+      if (r.error === 'SOLD_OUT') load();
+    }).catch(function () { btn.disabled = false; OS_APP.show(msg, OS_APP.NETWORK_MSG); });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   function render(classes) {
     list.textContent = '';
     if (!classes.length) { list.appendChild(el('p', 'empty', 'No classes are scheduled yet. Check back soon.')); return; }
@@ -103,15 +121,28 @@
       var t = el('div', 'time', timeLabel(start));
       t.appendChild(el('small', null, Math.round((end - start) / 60000) + ' min'));
       var w = el('div', 'what');
+      if (c.is_event) w.appendChild(el('span', 'badge', 'Event'));
       w.appendChild(el('b', null, c.name));
-      if (c.instructor) w.appendChild(el('span', null, 'with ' + c.instructor));
+      if (c.is_event) {
+        w.appendChild(el('span', null, c.price > 0 ? 'Ticket $' + Number(c.price).toFixed(2).replace(/\.00$/, '') : 'Free'));
+        if (c.description) w.appendChild(el('p', 'desc', c.description));
+      } else if (c.instructor) w.appendChild(el('span', null, 'with ' + c.instructor));
       var left = Number(c.spots_left);
       var right = el('div', 'right');
       right.appendChild(el('div', 'spots' + (left === 0 ? ' full' : left <= 3 ? ' low' : ''),
         left === 0 ? 'Full' : left + (left === 1 ? ' spot' : ' spots') + ' left'));
       var b = mine[c.session_id];
       if (token && start > new Date()) {
-        if (b && b.status === 'Booked') right.appendChild(el('span', 'tag', 'Booked \u2713'));
+        if (b && b.status === 'Booked') right.appendChild(el('span', 'tag', c.is_event ? 'Ticket \u2713' : 'Booked \u2713'));
+        else if (c.is_event) {
+          if (left === 0) right.appendChild(el('span', 'tag', 'Sold out'));
+          else {
+            var tb = el('button', 'act', c.price > 0 ? 'Buy ticket' : 'Get ticket');
+            tb.type = 'button';
+            tb.addEventListener('click', function () { buyTicket(c, tb); });
+            right.appendChild(tb);
+          }
+        }
         else if (b && b.status === 'Waitlisted') right.appendChild(el('span', 'tag', 'On waitlist'));
         else {
           var btn = el('button', 'act' + (left === 0 ? ' ghost' : ''), left === 0 ? 'Join waitlist' : 'Book');
